@@ -282,8 +282,7 @@ def test_c_sizes_are_enum_constants(analytic_preshot: Preshot, generated: Path) 
 def test_c_arrays_have_the_dictionary_lengths(analytic_preshot: Preshot, generated: Path) -> None:
     source = (generated / "preshot_data.c").read_text()
     lengths = {
-        name: int(length)
-        for name, length in re.findall(r"const (?:\w+|char \*const) (\w+)\[(\d+)\] = \{", source)
+        name: int(length) for name, length in re.findall(r"const (?:\w+|char \*const) (\w+)\[(\d+)\] = \{", source)
     }
     sizes = analytic_preshot.symbolic_sizes()
     for node in dd.COMPILED_NODES:
