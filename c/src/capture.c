@@ -868,6 +868,7 @@ static int validate_capture_dimensions(const struct rtgsfit_capture_dimension di
                                        const int32_t compiled_sizes[RTGSFIT_SIZE_COUNT],
                                        const int32_t n_time)
 {
+    RTGSFIT_CHECK_ARRAY(dimensions, n_dimensions);
     for (size_t size_index = 0; size_index < RTGSFIT_SIZE_COUNT; size_index++)
     {
         int found_size = 0;
@@ -1022,6 +1023,7 @@ static int validate_required_capture_variables(const struct rtgsfit_capture_vari
                                                const int32_t n_variables,
                                                const int32_t timing_enabled)
 {
+    RTGSFIT_CHECK_ARRAY(variables, n_variables);
     const size_t base_count =
         sizeof(required_capture_variables) / sizeof(required_capture_variables[0]);
     const size_t expected_count = base_count + (timing_enabled ? 2 : 0);
@@ -1180,6 +1182,8 @@ static int prepare_capture_variables(const struct rtgsfit_capture_dimension dime
                                      const int32_t n_input_variables,
                                      struct capture_preparation *preparation)
 {
+    RTGSFIT_CHECK_ARRAY(dimensions, n_dimensions);
+    RTGSFIT_CHECK_ARRAY(input_variables, n_input_variables);
     if (rtgsfit_get_sizes(preparation->compiled_sizes, RTGSFIT_SIZE_COUNT) != 0)
     {
         return set_error("cannot get the compiled solver dimensions");
@@ -1274,6 +1278,7 @@ int32_t rtgsfit_capture_write(const char *path,
                               const int32_t n_input_variables)
 {
     capture_error[0] = '\0';
+    RTGSFIT_CHECK_ARRAY(input_variables, n_input_variables);
     struct rtgsfit_capture_dimension dimensions[N_CAPTURE_DIMENSIONS];
     int32_t dimension_sizes[RTGSFIT_SIZE_COUNT];
     const int argument_status = validate_capture_arguments(path,
