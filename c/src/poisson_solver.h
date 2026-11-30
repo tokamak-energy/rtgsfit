@@ -37,17 +37,20 @@ struct poisson_operator
     int32_t n_edge_g_edge;
 };
 
-/* Number of doubles of workspace needed by `poisson_solve_free_boundary()`. */
+/* Return the number of doubles of workspace needed by `poisson_solve_free_boundary()`. */
 static inline int32_t poisson_work_size(const struct rtgsfit_grid *grid)
 {
     return 2 * grid_n_grid(grid) + 2 * grid_n_edge(grid);
 }
 
 /*
- * Solve A psi = rhs with the banded LU factors. This is the fixed-boundary solve: the edge rows
- * of A are identity rows, so psi on the edge equals rhs on the edge.
+ * Solve `A * psi = rhs` with the banded LU factors. `A` is the five-point discretization of the
+ * Grad-Shafranov operator scaled by `d_z^2`. For a plasma solve, interior `rhs` values are
+ * `-POISSON_RHS_SCALE * j_phi`. The edge rows of `A` are identity rows, so edge entries of `rhs`
+ * are the prescribed Dirichlet values of `psi`.
  *
- * rhs[n_rhs], psi[n_psi] and work[n_work] are grid arrays (length n_grid).
+ * `rhs` is input data and is not modified; `work` is scratch space. rhs[n_rhs], psi[n_psi] and
+ * work[n_work] are grid arrays (length n_grid).
  */
 int32_t poisson_solve_fixed_boundary(const struct poisson_operator *op,
                                      const double rhs[],

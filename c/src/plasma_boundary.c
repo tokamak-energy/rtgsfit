@@ -49,9 +49,16 @@ int32_t plasma_boundary_limiter_psi(const double psi[],
     for (int32_t i = 0; i < n_limiter; i++)
     {
         int32_t is_core_side = 0;
-        const int32_t status =
-            magnetic_nulls_is_core_side(limiter_r[i], limiter_z[i], axis_r, axis_z, xpt_r, n_xpt_r,
-                                        xpt_z, n_xpt_z, xpt_n, &is_core_side);
+        const int32_t status = magnetic_nulls_is_core_side(limiter_r[i],
+                                                           limiter_z[i],
+                                                           axis_r,
+                                                           axis_z,
+                                                           xpt_r,
+                                                           n_xpt_r,
+                                                           xpt_z,
+                                                           n_xpt_z,
+                                                           xpt_n,
+                                                           &is_core_side);
         if (status != RTGSFIT_OK)
         {
             return status;
@@ -128,6 +135,7 @@ static int32_t nearest_index(const double values[], int32_t n, double target, in
     RTGSFIT_CHECK_ARRAY(values, n);
     int32_t i_best = 0;
     double distance_best = fabs(values[0] - target);
+    /* Index 0 seeds the best match; scan the rest, keeping the first index on ties. */
     for (int32_t i = 1; i < n; i++)
     {
         const double distance = fabs(values[i] - target);
@@ -165,9 +173,16 @@ static int32_t is_core(const struct core_test *test, int32_t i_r, int32_t i_z, i
     {
         return RTGSFIT_OK;
     }
-    return magnetic_nulls_is_core_side(test->grid->r[i_r], test->grid->z[i_z], test->axis_r,
-                                       test->axis_z, test->xpt_r, test->n_xpt_r, test->xpt_z,
-                                       test->n_xpt_z, test->xpt_n, inside);
+    return magnetic_nulls_is_core_side(test->grid->r[i_r],
+                                       test->grid->z[i_z],
+                                       test->axis_r,
+                                       test->axis_z,
+                                       test->xpt_r,
+                                       test->n_xpt_r,
+                                       test->xpt_z,
+                                       test->n_xpt_z,
+                                       test->xpt_n,
+                                       inside);
 }
 
 int32_t plasma_boundary_flood_fill(const struct rtgsfit_grid *grid,
@@ -210,8 +225,17 @@ int32_t plasma_boundary_flood_fill(const struct rtgsfit_grid *grid,
         return RTGSFIT_ERR_ARGUMENT_SIZE;
     }
 
-    const struct core_test test = {grid,  psi,     mask_limiter, boundary_psi, axis_r, axis_z,
-                                   xpt_r, n_xpt_r, xpt_z,        n_xpt_z,      xpt_n};
+    const struct core_test test = {grid,
+                                   psi,
+                                   mask_limiter,
+                                   boundary_psi,
+                                   axis_r,
+                                   axis_z,
+                                   xpt_r,
+                                   n_xpt_r,
+                                   xpt_z,
+                                   n_xpt_z,
+                                   xpt_n};
     int32_t i_r_seed, i_z_seed, inside;
     status = nearest_index(grid->r, grid->n_r, axis_r, &i_r_seed);
     if (status != RTGSFIT_OK)

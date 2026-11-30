@@ -500,6 +500,55 @@ lengths are rejected. Poisson operator buffers also carry individual lengths che
 grid, and permutation indices are range-checked before indexing. These checks cannot detect a
 caller lying about an allocation's actual size; callers must supply truthful element counts.
 
+#### Calling the writer from PCS
+
+After the pulse, call [`rtgsfit_capture_write()`](../c/src/capture.h) once. All arguments are
+inputs to the writer: `INPUT` and `OUTPUT` describe the buffers relative to the **solver**.
+The writer reads both sets, creates the NetCDF file at `path`, and returns a status code.
+[Example 01, step 6](../examples/example_01_run_full_pipeline_pcs_mock/example_01_run_full_pipeline_pcs_mock.ipynb)
+is an executable `ctypes` call with the same argument types and buffer layout as the C caller.
+
+**What changed from v1?** The PCS call was
+`rtgsfit_data_to_netcdf(rtgsfit_bus_array, istep, pcs_data->pulseNo, rtgsfit_time)`.
+During the pulse PCS copied one Simulink output bus per call and saved its timestamp. After the
+pulse the PCS-specific writer extracted 20 named bus fields, wrote time separately, added the
+compiled R/Z coordinates and chose `results/rtgsfit_results_<pulse>.nc`. The caller did not
+describe any buffer types or dimensions.
+
+The v2 writer is shared with replay and does not know the Simulink bus layout. PCS still supplies
+the actual call count and timestamps, but now passes the destination and provenance explicitly,
+and supplies one contiguous buffer per variable (including time). With an array of per-call buses,
+that means packing fields **after** the pulse, not making NetCDF calls in the real-time loop.
+The additional fields (e.g. original coil signals, `j_phi` and x-points) and embedded preshot let
+offline processing use the actual inputs and results without rerunning the solver. PCS does not
+need to reread or describe the preshot.
+
+| Argument | C type | What PCS supplies |
+|---|---|---|
+| `path` | `const char *` | Destination `.nc` file for this pulse, in an existing directory. |
+| `settings_json` | `const char *` | JSON **text**. If unchanged, pass `INFO_SETTINGS` from [`preshot.h`](../c/src/preshot.h), the compiled value of `PRESHOT.INFO:SETTINGS`; no MDSplus read is needed. Otherwise pass the effective JSON. |
+| `preshot_source` | `const char *` | Build shot and run, e.g. `"RTGSFIT shot 99000230 PRESHOT10"`, not the experimental pulse number. |
+| `code_version` | `const char *` | RT-GSFit release or revision actually deployed in PCS. |
+| `timing_enabled` | `int32_t` | `1` if per-section timing was buffered for every call; otherwise `0`. |
+| `n_time` | `int32_t` | `istep`: actual buffered calls, including failures, **not** allocated capacity `N_iter`. |
+| `variables` | `const struct rtgsfit_capture_variable[]` | One descriptor for each of the four solver inputs and 23 outputs in the [file contract](#76-native-netcdf-captures-replay-and-pcs). Add `OUTPUT/timing` and `OUTPUT/timing_sections` only when timed. No `PRESHOT` descriptors. |
+| `n_variables` | `int32_t` | Number of descriptors: 27 without timing, 29 with timing. |
+
+For example, `INPUT/time` points to `istep` doubles; `OUTPUT/psi` points to
+`(size_t)istep * N_Z * N_R` doubles in `[time][z][r]` order. `n_values` counts **elements**,
+not bytes. Each buffer must be contiguous and remain valid until the writer returns. A field in
+an array of per-cycle bus structs is strided: buffer that field separately or pack it after the pulse.
+
+```c
+/* Untimed run, settings unchanged, variables[] describes the 27 filled buffers. */
+const int32_t n_variables = (int32_t)(sizeof variables / sizeof variables[0]);
+const int32_t status = rtgsfit_capture_write(path, INFO_SETTINGS, preshot_source, code_version,
+                                             0, istep, variables, n_variables);
+```
+
+Check `status` before starting the after-pulse import. On failure, report the status and the
+message from `rtgsfit_capture_last_error()`.
+
 ### 6.3 Sizes
 
 The sizes are `enum` constants in the generated `preshot_sizes.h`, so they are true compile-time
@@ -926,14 +975,13 @@ Root dimensions are `Preshot.symbolic_sizes()`, plus `N_TIME` (actual number of 
 `N_TIMING` (length of `rtgsfit.library.TIMING_SECTIONS`). Zero-size dimensions, such as
 `N_PASSIVE` or `N_REG`, use zero-length unlimited NetCDF4 dimensions; do not write dummy elements.
 
-The PCS and replay writer should buffer the per-call values in memory and invoke the C writer
-after the loop; it must not perform NetCDF I/O in the real-time thread. The public C API accepts
-dimensions and variable descriptors, plus the settings, source and version strings. It writes the
-47 size/solver preshot entries directly from the compiled library; the caller supplies the other
-14 metadata and initial-state entries. The writer stores `rtgsfit_get_preshot_checksum()` as
-`solver_checksum`, and computes `preshot_checksum` over all 61 embedded entries. The Python reader
-recomputes both checksums and rejects a mismatch. These CRC-32 checks detect accidental mismatch or
-corruption; they are not cryptographic authentication.
+For the C arguments and buffer layout, see [Calling the writer from PCS](#calling-the-writer-from-pcs).
+The writer derives dimensions and writes the complete preshot from the values compiled into `librtgsfit`.
+Those include 17 size entries, 30 solver nodes and 14 capture metadata/initial-state nodes. The
+writer stores `rtgsfit_get_preshot_checksum()` as `solver_checksum` and computes `preshot_checksum`
+over all 61 preshot entries. Python checks that the capture metadata matches the compiled library
+before writing, then recomputes both checksums when reading. These CRC-32 checks detect accidental
+mismatch or corruption; they are not cryptographic authentication.
 
 The three groups are:
 

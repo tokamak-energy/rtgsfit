@@ -16,7 +16,7 @@ int32_t current_basis_compute(const struct rtgsfit_grid *grid,
                               double basis[],
                               const int32_t n_basis)
 {
-    const int32_t status = grid_check(grid);
+    int32_t status = grid_check(grid);
     if (status != RTGSFIT_OK)
     {
         return status;
@@ -39,10 +39,10 @@ int32_t current_basis_compute(const struct rtgsfit_grid *grid,
     double *basis_ff_prime_mu0 = basis + n_grid;
     double *basis_shift = basis + 2 * n_grid;
 
-    const int32_t err = finite_difference_d_dz(grid, psi_norm, n_grid, basis_shift, n_grid);
-    if (err != RTGSFIT_OK)
+    status = finite_difference_d_dz(grid, psi_norm, n_grid, basis_shift, n_grid);
+    if (status != RTGSFIT_OK)
     {
-        return err;
+        return status;
     }
     for (int32_t i = 0; i < n_grid; i++)
     {

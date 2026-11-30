@@ -21,6 +21,8 @@ enum
 };
 
 /*
+ * Compute the three plasma-current basis functions on the grid.
+ *
  * basis[n_basis] is row-major [CURRENT_BASIS_N_DOF][n_grid]. Every other array is a grid array.
  */
 int32_t current_basis_compute(const struct rtgsfit_grid *grid,

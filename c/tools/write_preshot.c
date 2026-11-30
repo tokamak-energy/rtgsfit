@@ -9,19 +9,18 @@
  * how the PCS builds RT-GSFit, with no Python. `--file` reads a preshot file written by Python
  * (`rtgsfit.database_writers.c_source.write_preshot_file`), for preshots that are not in MDSplus,
  * such as the analytic and FreeGSNKE ones. `--list` prints the node table, which
- * tests/test_database_io.py checks against `rtgsfit.data_dictionary.C_NODES`.
+ * tests/test_database_io.py checks against `rtgsfit.data_dictionary.COMPILED_NODES`.
  *
  * Two files are written into the output directory (normally c/src):
  *   preshot_sizes.h  every size as an enum constant, so that arrays have constant sizes (#97)
- *   preshot_data.c   every array declared in preshot.h, row-major and flattened, with 17
- *                    significant digits so that each double is reproduced exactly, and
- *                    PRESHOT_CHECKSUM, the CRC-32 of all the values
+ *   preshot_data.c   solver arrays and capture metadata; doubles use 17 significant digits so
+ *                    they are reproduced exactly. PRESHOT_CHECKSUM covers solver values only.
  * The whole preshot is read before either file is written, and a file is replaced only when its
  * content changes, so that make recompiles only what changed.
  *
- * The preshot file is "RTGSFIT PRESHOT 1\n" and "SOURCE <INFO:SOURCE>\n", then for each node, in
- * the order of SIZES and NODES below, "<GROUP>:<NAME> <float64|int32> <count>\n" followed by the
- * values, raw and little-endian, and finally "END\n".
+ * The preshot file is "RTGSFIT PRESHOT 2\n" and "N_COIL_SIGNAL <count>\n", then the numeric solver
+ * nodes followed by capture metadata. Numeric values are raw little-endian bytes; strings are
+ * length-prefixed UTF-8. The file ends with "END\n".
  */
 #include <errno.h>
 #include <inttypes.h>
@@ -77,7 +76,8 @@ _Static_assert((int)N_SIZES == (int)RTGSFIT_SIZE_COUNT, "SIZES must match enum r
 enum type
 {
     FLOAT64,
-    INT32
+    INT32,
+    STRING
 };
 
 /*
@@ -127,22 +127,55 @@ enum
 {
     N_NODES = sizeof(NODES) / sizeof(NODES[0]),
     VALUES_PER_LINE = 4,
-    MAX_TEXT = 512
+    MAX_TEXT = 512,
+    MAX_STRING_BYTES = 65536
+};
+
+/*
+ * Metadata needed to reconstruct and post-process a capture, but not used by the solver.
+ * These values are compiled into the same library as the solver preshot.
+ */
+static const struct node CAPTURE_NODES[] = {
+    {"CONSTRAINT", "NAMES", STRING, {"N_CONSTRAINT"}},
+    {"CONSTRAINT", "MAG_SIGNALS", STRING, {"N_MAG_SIGNAL"}},
+    {"FIT", "TARGET_NAMES", STRING, {"N_FIT_TARGET"}},
+    {"FIT", "DOF_NAMES", STRING, {"N_FIT_DOF"}},
+    {"FIT", "DOF_UNITS", STRING, {"N_FIT_DOF"}},
+    {"COIL", "NAMES", STRING, {"N_COIL"}},
+    {"COIL", "COIL_SIGNALS", STRING, {"N_COIL_SIGNAL"}},
+    {"COIL", "MATRIX", FLOAT64, {"N_COIL_SIGNAL", "N_COIL"}},
+    {"INITIAL", "PSI_NORM", FLOAT64, {"N_GRID"}},
+    {"INITIAL", "MASK", INT32, {"N_GRID"}},
+    {"INFO", "SETTINGS", STRING, {NULL}},
+    {"INFO", "MU0", FLOAT64, {NULL}},
+    {"INFO", "PSI_TO_WB", FLOAT64, {NULL}},
+    {"INFO", "SOURCE", STRING, {NULL}},
+};
+
+enum
+{
+    N_CAPTURE_NODES = sizeof(CAPTURE_NODES) / sizeof(CAPTURE_NODES[0])
 };
 
 /* preshot.h pads only these dimensions to one element when they are zero (PRESHOT_AT_LEAST_ONE). */
-static const char *const OPTIONAL_DIMS[] = {"N_PASSIVE"};
+static const char *const OPTIONAL_DIMS[] = {"N_PASSIVE", "N_COIL_SIGNAL"};
 
-static const char *const TYPE_NAMES[] = {[FLOAT64] = "float64", [INT32] = "int32"};
+static const char *const TYPE_NAMES[] = {
+    [FLOAT64] = "float64",
+    [INT32] = "int32",
+    [STRING] = "str",
+};
 static const char *const C_TYPES[] = {[FLOAT64] = "double", [INT32] = "int32_t"};
 static const size_t TYPE_BYTES[] = {[FLOAT64] = sizeof(double), [INT32] = sizeof(int32_t)};
 
 struct preshot
 {
-    char source[MAX_TEXT]; /* INFO:SOURCE, for a comment in preshot_data.c */
+    char source[MAX_STRING_BYTES]; /* INFO:SOURCE, also used in the generated C comment */
     int32_t sizes[N_SIZES];
+    int32_t n_coil_signal;
     void *values[N_NODES]; /* padded as in preshot.h; the padding is zeros */
-    uint32_t checksum;     /* CRC-32 of the values of every size and node, as read */
+    void *capture_values[N_CAPTURE_NODES];
+    uint32_t checksum; /* CRC-32 of the values of every size and node, as read */
 };
 
 /* Where the preshot is read from: a file, or (run_name != NULL) the connected MDSplus server. */
@@ -191,8 +224,8 @@ static uint32_t crc32_update(uint32_t crc, const void *data, const size_t n_byte
     return ~crc;
 }
 
-/* The value of a dimension, given the sizes. N_INTERP and N_R_PLUS_2 are derived, not stored. */
-static int64_t dimension(const char *name, const int32_t sizes[])
+/* N_INTERP and N_R_PLUS_2 are derived; N_COIL_SIGNAL comes from the capture metadata. */
+static int64_t dimension(const char *name, const struct preshot *preshot)
 {
     if (strcmp(name, "N_INTERP") == 0)
     {
@@ -200,13 +233,17 @@ static int64_t dimension(const char *name, const int32_t sizes[])
     }
     if (strcmp(name, "N_R_PLUS_2") == 0)
     {
-        return dimension("N_R", sizes) + 2;
+        return dimension("N_R", preshot) + 2;
+    }
+    if (strcmp(name, "N_COIL_SIGNAL") == 0)
+    {
+        return preshot->n_coil_signal;
     }
     for (int i = 0; i < N_SIZES; i++)
     {
         if (strcmp(name, SIZES[i].name) == 0)
         {
-            return sizes[i];
+            return preshot->sizes[i];
         }
     }
     fail("unknown dimension %s", name);
@@ -225,15 +262,19 @@ static int is_optional(const char *dim)
 }
 
 /* The number of values of `node`; with `padded`, as declared in preshot.h (zero dims become 1). */
-static int64_t count_values(const struct node *node, const int32_t sizes[], const int padded)
+static int64_t count_values(const struct node *node,
+                            const struct preshot *preshot,
+                            const int padded)
 {
     int64_t count = 1;
     for (int k = 0; k < 2 && node->dims[k] != NULL; k++)
     {
-        const int64_t n = dimension(node->dims[k], sizes);
+        const int64_t n = dimension(node->dims[k], preshot);
         if (n == 0 && !is_optional(node->dims[k]))
         {
-            fail("%s:%s has %s = 0, which preshot.h does not allow", node->group, node->name,
+            fail("%s:%s has %s = 0, which preshot.h does not allow",
+                 node->group,
+                 node->name,
                  node->dims[k]);
         }
         count *= (padded && n == 0) ? 1 : n;
@@ -260,10 +301,39 @@ static void file_read_node(struct source *source,
     if (strcmp(found_name, expected_name) != 0 || strcmp(found_type, TYPE_NAMES[type]) != 0 ||
         found_count != count)
     {
-        fail("%s: expected %s %s %" PRId64 ", found %s %s %lld", source->path, expected_name,
-             TYPE_NAMES[type], count, found_name, found_type, found_count);
+        fail("%s: expected %s %s %" PRId64 ", found %s %s %lld",
+             source->path,
+             expected_name,
+             TYPE_NAMES[type],
+             count,
+             found_name,
+             found_type,
+             found_count);
     }
-    if (count > 0 && fread(values, TYPE_BYTES[type], (size_t)count, source->file) != (size_t)count)
+    if (type == STRING)
+    {
+        char **strings = values;
+        for (int64_t i = 0; i < count; i++)
+        {
+            uint32_t length = 0;
+            if (fread(&length, sizeof(length), 1, source->file) != 1 || length >= MAX_STRING_BYTES)
+            {
+                fail("%s: invalid string length in %s", source->path, expected_name);
+            }
+            strings[i] = malloc((size_t)length + 1);
+            if (strings[i] == NULL)
+            {
+                fail("out of memory reading %s", expected_name);
+            }
+            if (fread(strings[i], 1, length, source->file) != length)
+            {
+                fail("%s: the file ends inside %s", source->path, expected_name);
+            }
+            strings[i][length] = '\0';
+        }
+    }
+    else if (count > 0 &&
+             fread(values, TYPE_BYTES[type], (size_t)count, source->file) != (size_t)count)
     {
         fail("%s: the file ends inside %s", source->path, expected_name);
     }
@@ -281,7 +351,9 @@ static void mdsplus_connect(char *server, const int32_t pulse)
     const int status = MdsOpen(tree, &shot);
     if (!(status & 1))
     {
-        fail("cannot open the RTGSFIT tree of pulse %d on %s (MDSplus status %d)", shot, server,
+        fail("cannot open the RTGSFIT tree of pulse %d on %s (MDSplus status %d)",
+             shot,
+             server,
              status);
     }
 }
@@ -312,6 +384,43 @@ static void mdsplus_read_node(struct source *source,
     {
         return;
     }
+    if (type == STRING)
+    {
+        char **strings = values;
+        int dtype_cstring = DTYPE_CSTRING;
+        for (int64_t i = 0; i < count; i++)
+        {
+            char expression[MAX_TEXT + 32];
+            char buffer[MAX_STRING_BYTES] = {0};
+            int null = 0, length = 0, capacity = (int)sizeof(buffer) - 1;
+            if (count > 1)
+            {
+                snprintf(expression, sizeof(expression), "%s[%" PRId64 "]", path, i);
+            }
+            else
+            {
+                snprintf(expression, sizeof(expression), "%s", path);
+            }
+            const int descriptor = descr((int *)&dtype_cstring, buffer, &null, &capacity);
+            status = MdsValue(expression, &descriptor, &null, &length);
+            if (!(status & 1) || length < 0 || length >= capacity)
+            {
+                fail("cannot read %s (MDSplus status %d, length %d)", expression, status, length);
+            }
+            while (length > 0 && buffer[length - 1] == ' ')
+            {
+                length--;
+            }
+            strings[i] = malloc((size_t)length + 1);
+            if (strings[i] == NULL)
+            {
+                fail("out of memory reading %s", expression);
+            }
+            memcpy(strings[i], buffer, (size_t)length);
+            strings[i][length] = '\0';
+        }
+        return;
+    }
     int n = (int)count;
     /* Convert on the server, so that the values arrive as IEEE doubles and 32-bit integers. */
     snprintf(expression, sizeof(expression), type == FLOAT64 ? "FT_FLOAT(%s)" : "LONG(%s)", path);
@@ -323,19 +432,40 @@ static void mdsplus_read_node(struct source *source,
     }
 }
 
-static void mdsplus_read_source(const char *run_name, char source[], const int n_source)
+static void mdsplus_read_source(const char *run_name, char source[], const size_t n_source)
 {
     char expression[MAX_TEXT];
     snprintf(expression, sizeof(expression), "\\RTGSFIT::TOP.%s.PRESHOT.INFO:SOURCE", run_name);
-    int dtype_cstring = DTYPE_CSTRING, null = 0, length = 0, size = n_source - 1;
+    int dtype_cstring = DTYPE_CSTRING, null = 0, length = 0, size = (int)n_source - 1;
     memset(source, 0, (size_t)n_source);
     int descriptor = descr(&dtype_cstring, source, &null, &size);
     const int status = MdsValue(expression, &descriptor, &null, &length);
-    if (!(status & 1))
+    if (!(status & 1) || length < 0 || (size_t)length >= n_source)
     {
         fail("cannot read %s (MDSplus status %d)", expression, status);
     }
-    source[length < n_source ? length : n_source - 1] = '\0';
+    while (length > 0 && source[length - 1] == ' ')
+    {
+        length--;
+    }
+    source[length] = '\0';
+}
+
+static int32_t mdsplus_coil_signal_count(const char *run_name)
+{
+    char expression[MAX_TEXT];
+    snprintf(expression,
+             sizeof(expression),
+             "SIZE(\\RTGSFIT::TOP.%s.PRESHOT.COIL:COIL_SIGNALS)",
+             run_name);
+    int dtype_long = DTYPE_LONG, null = 0, length = 0, count = -1;
+    int descriptor = descr(&dtype_long, &count, &null);
+    const int status = MdsValue(expression, &descriptor, &null, &length);
+    if (!(status & 1) || count < 0)
+    {
+        fail("cannot read the number of coil signals (MDSplus status %d)", status);
+    }
+    return count;
 }
 #endif
 
@@ -372,9 +502,8 @@ static void read_preshot(struct source *source, struct preshot *preshot)
     for (int i = 0; i < N_NODES; i++)
     {
         const struct node *node = &NODES[i];
-        const int64_t count = count_values(node, preshot->sizes, 0);
-        preshot->values[i] =
-            calloc((size_t)count_values(node, preshot->sizes, 1), TYPE_BYTES[node->type]);
+        const int64_t count = count_values(node, preshot, 0);
+        preshot->values[i] = calloc((size_t)count_values(node, preshot, 1), TYPE_BYTES[node->type]);
         if (preshot->values[i] == NULL)
         {
             fail("out of memory for %s:%s", node->group, node->name);
@@ -391,8 +520,52 @@ static void read_preshot(struct source *source, struct preshot *preshot)
                 }
             }
         }
-        preshot->checksum = crc32_update(preshot->checksum, preshot->values[i],
+        preshot->checksum = crc32_update(preshot->checksum,
+                                         preshot->values[i],
                                          (size_t)count * TYPE_BYTES[node->type]);
+    }
+}
+
+static void read_capture_metadata(struct source *source, struct preshot *preshot)
+{
+    for (int i = 0; i < N_CAPTURE_NODES; i++)
+    {
+        const struct node *node = &CAPTURE_NODES[i];
+        const int64_t count = count_values(node, preshot, 0);
+        const int64_t padded_count = count_values(node, preshot, 1);
+        const size_t element_size = node->type == STRING ? sizeof(char *) : TYPE_BYTES[node->type];
+        preshot->capture_values[i] = calloc((size_t)padded_count, element_size);
+        if (preshot->capture_values[i] == NULL)
+        {
+            fail("out of memory for capture metadata %s:%s", node->group, node->name);
+        }
+        read_node(source, node->group, node->name, node->type, count, preshot->capture_values[i]);
+        if (node->type == FLOAT64)
+        {
+            const double *values = preshot->capture_values[i];
+            for (int64_t j = 0; j < count; j++)
+            {
+                if (!isfinite(values[j]))
+                {
+                    fail("%s:%s[%" PRId64 "] is not finite", node->group, node->name, j);
+                }
+            }
+        }
+    }
+
+    const char *const *info_source = preshot->capture_values[N_CAPTURE_NODES - 1];
+    if (source->run_name == NULL)
+    {
+        const size_t source_length = strlen(info_source[0]);
+        if (source_length >= sizeof(preshot->source))
+        {
+            fail("INFO:SOURCE is too long");
+        }
+        memcpy(preshot->source, info_source[0], source_length + 1);
+    }
+    else if (strcmp(info_source[0], preshot->source) != 0)
+    {
+        fail("INFO:SOURCE does not match the preshot source header");
     }
 }
 
@@ -403,28 +576,19 @@ static void read_preshot_file(const char *path, struct preshot *preshot)
     {
         fail("cannot open %s: %s", path, strerror(errno));
     }
-    char line[MAX_TEXT];
-    if (fgets(line, sizeof(line), source.file) == NULL || strcmp(line, "RTGSFIT PRESHOT 1\n") != 0)
+    char line[MAX_STRING_BYTES + 32];
+    if (fgets(line, sizeof(line), source.file) == NULL || strcmp(line, "RTGSFIT PRESHOT 2\n") != 0)
     {
-        fail("%s is not an RT-GSFit preshot file (version 1)", path);
+        fail("%s is not an RT-GSFit preshot file (version 2)", path);
     }
-    if (fgets(line, sizeof(line), source.file) == NULL || strncmp(line, "SOURCE ", 7) != 0)
+    if (fgets(line, sizeof(line), source.file) == NULL ||
+        sscanf(line, "N_COIL_SIGNAL %" SCNd32, &preshot->n_coil_signal) != 1 ||
+        preshot->n_coil_signal < 0)
     {
-        fail("%s: the second line must be SOURCE <INFO:SOURCE>", path);
+        fail("%s: expected N_COIL_SIGNAL <count>", path);
     }
-    char *newline = strchr(line, '\n');
-    if (newline == NULL)
-    {
-        fail("%s: SOURCE line is too long", path);
-    }
-    *newline = '\0';
-    const size_t source_length = strlen(line + 7);
-    if (source_length >= sizeof(preshot->source))
-    {
-        fail("%s: SOURCE value is too long", path);
-    }
-    memcpy(preshot->source, line + 7, source_length + 1);
     read_preshot(&source, preshot);
+    read_capture_metadata(&source, preshot);
     if (fgets(line, sizeof(line), source.file) == NULL || strcmp(line, "END\n") != 0 ||
         fgetc(source.file) != EOF)
     {
@@ -459,6 +623,82 @@ static void write_value(FILE *out, const enum type type, const void *values, con
     fprintf(out, "%s%s", text, strpbrk(text, ".e") == NULL ? ".0" : "");
 }
 
+static void write_c_string(FILE *out, const char *value)
+{
+    fputc('"', out);
+    for (const unsigned char *c = (const unsigned char *)value; *c != '\0'; c++)
+    {
+        if (*c == '"' || *c == '\\')
+        {
+            fputc('\\', out);
+            fputc(*c, out);
+        }
+        else if (*c >= 0x20 && *c <= 0x7e)
+        {
+            fputc(*c, out);
+        }
+        else
+        {
+            fprintf(out, "\\%03o", *c);
+        }
+    }
+    fputc('"', out);
+}
+
+static void write_capture_node(FILE *out,
+                               const struct node *node,
+                               const struct preshot *preshot,
+                               int index)
+{
+    const void *values = preshot->capture_values[index];
+    const int64_t count = count_values(node, preshot, 1);
+    if (node->type == STRING)
+    {
+        const char *const *strings = values;
+        if (node->dims[0] == NULL)
+        {
+            fprintf(out, "\nconst char *const %s_%s = ", node->group, node->name);
+            write_c_string(out, strings[0]);
+            fputs(";\n", out);
+            return;
+        }
+        fprintf(out,
+                "\nconst char *const %s_%s[%" PRId64 "] = {\n    ",
+                node->group,
+                node->name,
+                count);
+        for (int64_t i = 0; i < count; i++)
+        {
+            write_c_string(out, strings[i]);
+            if (i + 1 < count)
+            {
+                fputs((i + 1) % VALUES_PER_LINE == 0 ? ",\n    " : ", ", out);
+            }
+        }
+        fputs("\n};\n", out);
+        return;
+    }
+
+    const char *c_type = C_TYPES[node->type];
+    if (node->dims[0] == NULL)
+    {
+        fprintf(out, "\nconst %s %s_%s = ", c_type, node->group, node->name);
+        write_value(out, node->type, values, 0);
+        fputs(";\n", out);
+        return;
+    }
+    fprintf(out, "\nconst %s %s_%s[%" PRId64 "] = {\n    ", c_type, node->group, node->name, count);
+    for (int64_t i = 0; i < count; i++)
+    {
+        write_value(out, node->type, values, i);
+        if (i + 1 < count)
+        {
+            fputs((i + 1) % VALUES_PER_LINE == 0 ? ",\n    " : ", ", out);
+        }
+    }
+    fputs("\n};\n", out);
+}
+
 static void write_sizes_header(FILE *out, const struct preshot *preshot)
 {
     int width = 0;
@@ -476,9 +716,18 @@ static void write_sizes_header(FILE *out, const struct preshot *preshot)
           out);
     for (int i = 0; i < N_SIZES; i++)
     {
-        fprintf(out, "    %-*s = %8" PRId32 ", /* %s */\n", width, SIZES[i].name, preshot->sizes[i],
+        fprintf(out,
+                "    %-*s = %8" PRId32 ", /* %s */\n",
+                width,
+                SIZES[i].name,
+                preshot->sizes[i],
                 SIZES[i].description);
     }
+    fprintf(out,
+            "    %-*s = %8" PRId32 ", /* Number of PCS coil signals */\n",
+            width,
+            "N_COIL_SIGNAL",
+            preshot->n_coil_signal);
     fputs("};\n\n#endif /* RTGSFIT_PRESHOT_SIZES_H */\n", out);
 }
 
@@ -503,8 +752,12 @@ static void write_data_source(FILE *out, const struct preshot *preshot)
             fputs(";\n", out);
             continue;
         }
-        const int64_t count = count_values(node, preshot->sizes, 1);
-        fprintf(out, "\nconst %s %s_%s[%" PRId64 "] = {\n    ", c_type, node->group, node->name,
+        const int64_t count = count_values(node, preshot, 1);
+        fprintf(out,
+                "\nconst %s %s_%s[%" PRId64 "] = {\n    ",
+                c_type,
+                node->group,
+                node->name,
                 count);
         for (int64_t k = 0; k < count; k++)
         {
@@ -515,6 +768,10 @@ static void write_data_source(FILE *out, const struct preshot *preshot)
             }
         }
         fputs("\n};\n", out);
+    }
+    for (int i = 0; i < N_CAPTURE_NODES; i++)
+    {
+        write_capture_node(out, &CAPTURE_NODES[i], preshot, i);
     }
 }
 
@@ -605,6 +862,18 @@ static void list_nodes(void)
         }
         printf("\n");
     }
+    for (int i = 0; i < N_CAPTURE_NODES; i++)
+    {
+        printf("%s:%s %s",
+               CAPTURE_NODES[i].group,
+               CAPTURE_NODES[i].name,
+               TYPE_NAMES[CAPTURE_NODES[i].type]);
+        for (int k = 0; k < 2 && CAPTURE_NODES[i].dims[k] != NULL; k++)
+        {
+            printf(" %s", CAPTURE_NODES[i].dims[k]);
+        }
+        printf("\n");
+    }
 }
 
 _Noreturn static void usage(void)
@@ -642,8 +911,10 @@ int main(int argc, char *argv[])
         }
         mdsplus_connect(argv[2], (int32_t)pulse);
         struct source source = {.file = NULL, .path = NULL, .run_name = argv[4]};
-        mdsplus_read_source(source.run_name, preshot.source, (int)sizeof(preshot.source));
+        mdsplus_read_source(source.run_name, preshot.source, sizeof(preshot.source));
+        preshot.n_coil_signal = mdsplus_coil_signal_count(source.run_name);
         read_preshot(&source, &preshot);
+        read_capture_metadata(&source, &preshot);
         MdsDisconnect();
         output_dir = argv[5];
 #else

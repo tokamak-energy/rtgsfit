@@ -67,17 +67,37 @@ int32_t least_squares_solve(const int32_t n_fit_target,
     }
 
     lapack_int lapack_rank = 0;
-    lapack_int lapack_info = LAPACKE_dgelss_work(LAPACK_COL_MAJOR, n_fit_target, n_fit_dof, 1,
-                                                 fit_matrix, n_fit_target, fit_target, n_fit_target,
-                                                 singular_values, rcond, &lapack_rank, work, -1);
+    lapack_int lapack_info = LAPACKE_dgelss_work(LAPACK_COL_MAJOR,
+                                                 n_fit_target,
+                                                 n_fit_dof,
+                                                 1,
+                                                 fit_matrix,
+                                                 n_fit_target,
+                                                 fit_target,
+                                                 n_fit_target,
+                                                 singular_values,
+                                                 rcond,
+                                                 &lapack_rank,
+                                                 work,
+                                                 -1);
     if (lapack_info == 0)
     {
         const double optimal = work[0];
         const lapack_int n_use =
             (optimal > 0.0 && optimal <= (double)n_work) ? (lapack_int)optimal : (lapack_int)n_work;
-        lapack_info = LAPACKE_dgelss_work(LAPACK_COL_MAJOR, n_fit_target, n_fit_dof, 1, fit_matrix,
-                                          n_fit_target, fit_target, n_fit_target, singular_values,
-                                          rcond, &lapack_rank, work, n_use);
+        lapack_info = LAPACKE_dgelss_work(LAPACK_COL_MAJOR,
+                                          n_fit_target,
+                                          n_fit_dof,
+                                          1,
+                                          fit_matrix,
+                                          n_fit_target,
+                                          fit_target,
+                                          n_fit_target,
+                                          singular_values,
+                                          rcond,
+                                          &lapack_rank,
+                                          work,
+                                          n_use);
     }
     *rank = (int32_t)lapack_rank;
     *info = (int32_t)lapack_info;

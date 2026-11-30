@@ -39,10 +39,30 @@ int32_t measurement_processing_prepare(const double mag_signal[],
     RTGSFIT_CHECK_ARRAY(constraint_coil, n_constraint_coil);
     RTGSFIT_CHECK_ARRAY(fit_target, n_fit_target);
 
-    cblas_dgemv(CblasRowMajor, CblasNoTrans, n_constraint, n_mag_signal, 1.0, replacement,
-                n_mag_signal, mag_signal, 1, 0.0, constraint_measured, 1);
-    cblas_dgemv(CblasRowMajor, CblasNoTrans, n_constraint, n_coil_current, 1.0, g_coil,
-                n_coil_current, coil_current, 1, 0.0, constraint_coil, 1);
+    cblas_dgemv(CblasRowMajor,
+                CblasNoTrans,
+                n_constraint,
+                n_mag_signal,
+                1.0,
+                replacement,
+                n_mag_signal,
+                mag_signal,
+                1,
+                0.0,
+                constraint_measured,
+                1);
+    cblas_dgemv(CblasRowMajor,
+                CblasNoTrans,
+                n_constraint,
+                n_coil_current,
+                1.0,
+                g_coil,
+                n_coil_current,
+                coil_current,
+                1,
+                0.0,
+                constraint_coil,
+                1);
     for (int32_t i = 0; i < n_constraint; i++)
     {
         fit_target[i] = (constraint_measured[i] - constraint_coil[i]) * weight[i];

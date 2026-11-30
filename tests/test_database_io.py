@@ -261,9 +261,9 @@ def generated(analytic_preshot: Preshot, tmp_path_factory: pytest.TempPathFactor
 
 
 def test_generator_lists_the_data_dictionary() -> None:
-    """The generator's own table of nodes (c/tools/write_preshot.c) is `data_dictionary.C_NODES`."""
+    """The generator's node table (c/tools/write_preshot.c) matches the compiled-node dictionary."""
     listing = subprocess.run([str(_generator()), "--list"], check=True, capture_output=True, text=True).stdout
-    expected = [" ".join([f"{node.path[1]}:{node.path[2]}", node.dtype, *node.shape]) for node in dd.C_NODES]
+    expected = [" ".join([f"{node.path[1]}:{node.path[2]}", node.dtype, *node.shape]) for node in dd.COMPILED_NODES]
     assert listing.splitlines() == expected
 
 
@@ -271,17 +271,25 @@ def test_c_sizes_are_enum_constants(analytic_preshot: Preshot, generated: Path) 
     """Issue #97: array sizes must be integer constant expressions, so they are enum members."""
     header = (generated / "preshot_sizes.h").read_text()
     entries = re.findall(r"^ +(\w+) += +(\d+), /\* (.*) \*/$", header, flags=re.MULTILINE)
-    assert {name: int(value) for name, value, _ in entries} == analytic_preshot.sizes
-    assert {name: description for name, _, description in entries} == dd.SIZE_DESCRIPTIONS
+    expected_sizes = analytic_preshot.sizes | {"N_COIL_SIGNAL": len(analytic_preshot["COIL:COIL_SIGNALS"])}
+    expected_descriptions = dd.SIZE_DESCRIPTIONS | {
+        "N_COIL_SIGNAL": "Number of PCS coil signals",
+    }
+    assert {name: int(value) for name, value, _ in entries} == expected_sizes
+    assert {name: description for name, _, description in entries} == expected_descriptions
 
 
 def test_c_arrays_have_the_dictionary_lengths(analytic_preshot: Preshot, generated: Path) -> None:
     source = (generated / "preshot_data.c").read_text()
-    lengths = {name: int(length) for name, length in re.findall(r"const \w+ (\w+)\[(\d+)\] = \{", source)}
+    lengths = {
+        name: int(length)
+        for name, length in re.findall(r"const (?:\w+|char \*const) (\w+)\[(\d+)\] = \{", source)
+    }
     sizes = analytic_preshot.symbolic_sizes()
-    for node in dd.C_NODES:
+    for node in dd.COMPILED_NODES:
         if node.shape:
-            assert lengths[node.c_name] == int(np.prod([sizes[dim] for dim in node.shape])), node.c_name
+            c_name = node.c_name or f"{node.path[1]}_{node.path[2]}"
+            assert lengths[c_name] == int(np.prod([sizes[dim] for dim in node.shape])), c_name
 
 
 def test_c_checksum_is_the_python_checksum(analytic_preshot: Preshot, generated: Path) -> None:
@@ -307,19 +315,17 @@ def test_generator_accepts_long_non_ascii_source(
 
     _generate(preshot, tmp_path)
 
-    source_line = (tmp_path / "preshot.bin").read_bytes().splitlines()[1]
-    assert len(source_line) < 512
+    coil_signal_count_line = (tmp_path / "preshot.bin").read_bytes().splitlines()[1]
+    assert coil_signal_count_line.startswith(b"N_COIL_SIGNAL ")
     assert "gsfit " in (tmp_path / "preshot_data.c").read_text()
 
 
-def test_generator_rejects_unterminated_long_source_line(
+def test_generator_rejects_source_string_over_limit(
     analytic_preshot: Preshot,
     tmp_path: Path,
 ) -> None:
-    preshot_file = write_preshot_file(analytic_preshot, tmp_path / "preshot.bin")
-    first_line, remaining = preshot_file.read_bytes().split(b"\n", maxsplit=1)
-    _, node_data = remaining.split(b"\n", maxsplit=1)
-    preshot_file.write_bytes(first_line + b"\nSOURCE " + b"x" * 600 + b"\n" + node_data)
+    preshot = Preshot(_modified(analytic_preshot, "INFO:SOURCE", "x" * 65536))
+    preshot_file = write_preshot_file(preshot, tmp_path / "preshot.bin")
     process = subprocess.run(
         [str(_generator()), "--file", str(preshot_file), str(tmp_path)],
         capture_output=True,
@@ -327,7 +333,7 @@ def test_generator_rejects_unterminated_long_source_line(
     )
 
     assert process.returncode != 0
-    assert "SOURCE line is too long" in process.stderr
+    assert "invalid string length in INFO:SOURCE" in process.stderr
 
 
 def test_generator_writes_to_long_output_directory(analytic_preshot: Preshot, tmp_path: Path) -> None:

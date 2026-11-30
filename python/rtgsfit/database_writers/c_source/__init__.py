@@ -5,15 +5,16 @@ preshot either from MDSplus (`make SHOT=<pulse> RUN_NAME=<run>`, which is what t
 Python is needed there) or from a preshot file written by `write_preshot_file`, which is how a
 preshot that is only in Python (analytic, FreeGSNKE, ...) gets into C.
 
-The preshot file is binary: `RTGSFIT PRESHOT 1` and `SOURCE <INFO:SOURCE>` lines, then for every node of
-`data_dictionary.C_NODES`, in order, a line `<GROUP>:<NAME> <float64|int32> <count>` followed by the
-values, raw and little-endian, and finally `END`.
+The version 2 preshot file is binary: `RTGSFIT PRESHOT 2` and `N_COIL_SIGNAL <count>` lines, then
+every solver node followed by the capture metadata nodes. Numeric values are raw little-endian bytes;
+strings are UTF-8 values prefixed by their 32-bit little-endian byte lengths. The file ends with `END`.
 """
 
 from __future__ import annotations
 
 import zlib
 from collections.abc import Iterator
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,8 +28,7 @@ from rtgsfit.settings import Settings
 if TYPE_CHECKING:
     from rtgsfit.results import Results
 
-PRESHOT_FILE_VERSION = 1
-_MAX_SOURCE_BYTES = 400
+PRESHOT_FILE_VERSION = 2
 
 
 def _c_values(preshot: Preshot) -> Iterator[tuple[dd.Node, np.ndarray]]:
@@ -37,6 +37,18 @@ def _c_values(preshot: Preshot) -> Iterator[tuple[dd.Node, np.ndarray]]:
         _, group, name = node.path
         dtype = np.dtype(node.dtype).newbyteorder("<")
         yield node, np.ascontiguousarray(preshot[f"{group}:{name}"], dtype=dtype)
+
+
+def _capture_values(preshot: Preshot) -> Iterator[tuple[dd.Node, np.ndarray]]:
+    """Capture metadata compiled into C, in data-dictionary order."""
+    for node in dd.CAPTURE_NODES:
+        _, group, name = node.path
+        value = preshot[f"{group}:{name}"]
+        if node.dtype == "str":
+            yield node, np.asarray(value, dtype=object).reshape(-1)
+        else:
+            dtype = np.dtype(node.dtype).newbyteorder("<")
+            yield node, np.ascontiguousarray(value, dtype=dtype)
 
 
 def preshot_checksum(preshot: Preshot) -> int:
@@ -51,14 +63,18 @@ def write_preshot_file(preshot: Preshot, path: str | Path) -> Path:
     """Write the values compiled into C to `path`, for `make PRESHOT_FILE=<path>`."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    source = " ".join(str(preshot["INFO:SOURCE"]).split()).encode("utf-8")[:_MAX_SOURCE_BYTES]
-    source = source.decode("utf-8", errors="ignore").encode("utf-8")
     with open(path, "wb") as file:
         file.write(f"RTGSFIT PRESHOT {PRESHOT_FILE_VERSION}\n".encode())
-        file.write(b"SOURCE " + source + b"\n")
-        for node, values in _c_values(preshot):
+        file.write(f"N_COIL_SIGNAL {len(preshot['COIL:COIL_SIGNALS'])}\n".encode())
+        for node, values in chain(_c_values(preshot), _capture_values(preshot)):
             file.write(f"{node.path[1]}:{node.path[2]} {node.dtype} {values.size}\n".encode())
-            file.write(values.tobytes())
+            if node.dtype == "str":
+                for value in values:
+                    encoded = str(value).encode("utf-8")
+                    file.write(len(encoded).to_bytes(4, "little"))
+                    file.write(encoded)
+            else:
+                file.write(values.tobytes())
         file.write(b"END\n")
     return path
 

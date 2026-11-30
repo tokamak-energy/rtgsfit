@@ -16,14 +16,15 @@
  * expanded to second order about the corner, and the stationary point of that expansion is
  * accepted if it lies inside the cell. If several corners give a null, the one closest to its
  * corner is used. A positive Hessian determinant means an o-point; a negative one, an x-point.
- * The Hessian determinant must exceed `tolerance` in magnitude.
+ * `tolerance` must be finite and positive; the Hessian determinant must exceed it in magnitude.
  *
  * psi[n_psi], mask_limiter[n_mask_limiter] are grid arrays.
- * xpt_r, xpt_z, xpt_psi all have length n_xpt_max; the first *xpt_n entries are written.
+ * xpt_r, xpt_z, and xpt_psi are output buffers; their lengths n_xpt_r, n_xpt_z, and n_xpt_psi
+ * must match. *xpt_n receives the number of valid entries, up to the buffer capacity. Coordinates
+ * use the grid's units; xpt_psi uses the same units as psi.
  * *axis_found is 1 if an o-point was found, and then axis_r, axis_z, axis_psi are set.
  *
- * Returns RTGSFIT_ERR_TOO_MANY_XPTS, and stops the search, as soon as n_xpt_max x-points have
- * been found.
+ * Returns RTGSFIT_ERR_TOO_MANY_XPTS and stops as soon as *xpt_n reaches the buffer capacity.
  */
 int32_t magnetic_nulls_find(const struct rtgsfit_grid *grid,
                             const double psi[],

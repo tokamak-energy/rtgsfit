@@ -24,6 +24,7 @@ from rtgsfit.database_readers.local import read_results
 from rtgsfit.library import BuildOptions
 from rtgsfit.library import Rtgsfit
 from rtgsfit.library import SliceResult
+from rtgsfit.library import build_library
 from rtgsfit.preshot import Preshot
 from rtgsfit.replay import read_signals
 from rtgsfit.replay import replay
@@ -86,6 +87,14 @@ def test_native_round_trip(native_capture: Capture, tmp_path: Path, timed: bool)
         assert file["OUTPUT/mask"].dtype == np.dtype("int32")
         assert "TARGET" not in file["OUTPUT"].variables
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_write_rejects_mismatched_capture_metadata(native_capture: Capture, tmp_path: Path) -> None:
+    library_path = build_library(native_capture.preshot)
+    captured = copy.deepcopy(native_capture)
+    captured.preshot.groups["INFO"]["PSI_TO_WB"] = np.float64(2.0 * np.pi)
+    with pytest.raises(ValueError, match="capture metadata"):
+        write_capture(tmp_path / "mismatched.nc", captured, library_path=library_path)
 
 
 def test_processing_native_units_once(native_capture: Capture, tmp_path: Path) -> None:

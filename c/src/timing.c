@@ -1,9 +1,16 @@
+/* Request POSIX.1b declarations for clock_gettime; feature-test macros must precede system headers. */
 #define _POSIX_C_SOURCE 199309L
 
 #include "timing.h"
 #include "argument_check.h"
 
 #include <time.h>
+
+enum
+{
+    NANOSECONDS_PER_SECOND = 1000000000,
+    NANOSECONDS_PER_MICROSECOND = 1000,
+};
 
 static uint64_t timer_total_ns[RTGSFIT_TIMER_COUNT];
 
@@ -16,7 +23,7 @@ uint64_t timing_now_ns(void)
     {
         return 0;
     }
-    return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
+    return (uint64_t)now.tv_sec * NANOSECONDS_PER_SECOND + (uint64_t)now.tv_nsec;
 }
 
 uint64_t timing_accumulate(enum rtgsfit_timer timer, uint64_t start_ns)
@@ -42,7 +49,7 @@ int32_t rtgsfit_timing_get(double time_us[], const int32_t n_time_us)
     RTGSFIT_CHECK_ARRAY(time_us, n_time_us);
     for (int32_t i = 0; i < RTGSFIT_TIMER_COUNT; i++)
     {
-        time_us[i] = (double)timer_total_ns[i] * 1e-3;
+        time_us[i] = (double)timer_total_ns[i] / NANOSECONDS_PER_MICROSECOND;
     }
     return RTGSFIT_OK;
 }

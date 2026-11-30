@@ -77,7 +77,8 @@ static void test_edge_d_dn_order_and_values(void)
     CHECK_CLOSE(df_dn[N_Z - 1], side * (2.0 * F(1, N_Z - 1) - 0.5 * F(2, N_Z - 1)), 1e-9);
     CHECK_CLOSE(df_dn[N_Z], top * (2.0 * F(1, N_Z - 2) - 0.5 * F(1, N_Z - 3)), 1e-9);
     CHECK_CLOSE(df_dn[N_Z + N_R - 2],
-                side * (2.0 * F(N_R - 2, N_Z - 1) - 0.5 * F(N_R - 3, N_Z - 1)), 1e-9);
+                side * (2.0 * F(N_R - 2, N_Z - 1) - 0.5 * F(N_R - 3, N_Z - 1)),
+                1e-9);
     CHECK_CLOSE(df_dn[2 * N_Z + N_R - 3], side * (2.0 * F(N_R - 2, 0) - 0.5 * F(N_R - 3, 0)), 1e-9);
     CHECK_CLOSE(df_dn[2 * N_Z + N_R - 2], top * (2.0 * F(N_R - 2, 1) - 0.5 * F(N_R - 2, 2)), 1e-9);
     CHECK_CLOSE(df_dn[N_EDGE - 1], top * (2.0 * F(1, 1) - 0.5 * F(1, 2)), 1e-9);
@@ -103,8 +104,19 @@ static void test_current_basis(void)
             mask_limiter[i] = i_z > 0 && i_z < N_Z - 1;
         }
     }
-    CHECK(current_basis_compute(&grid, psi_norm, N_GRID, mask, N_GRID, mask_limiter, N_GRID, r_flat,
-                                N_GRID, inv_r, N_GRID, basis, 3 * N_GRID) == RTGSFIT_OK);
+    CHECK(current_basis_compute(&grid,
+                                psi_norm,
+                                N_GRID,
+                                mask,
+                                N_GRID,
+                                mask_limiter,
+                                N_GRID,
+                                r_flat,
+                                N_GRID,
+                                inv_r,
+                                N_GRID,
+                                basis,
+                                3 * N_GRID) == RTGSFIT_OK);
     for (int32_t i = 0; i < N_GRID; i++)
     {
         const int32_t inside = mask[i] && mask_limiter[i];
@@ -112,8 +124,18 @@ static void test_current_basis(void)
         CHECK_CLOSE(basis[N_GRID + i], inside ? (1.0 - psi_norm[i]) * inv_r[i] : 0.0, 1e-15);
         CHECK_CLOSE(basis[2 * N_GRID + i], inside ? 0.1 / grid.d_z : 0.0, 1e-12);
     }
-    CHECK(current_basis_compute(&grid, psi_norm, N_GRID, mask, N_GRID, mask_limiter, N_GRID, r_flat,
-                                N_GRID, inv_r, N_GRID, basis,
+    CHECK(current_basis_compute(&grid,
+                                psi_norm,
+                                N_GRID,
+                                mask,
+                                N_GRID,
+                                mask_limiter,
+                                N_GRID,
+                                r_flat,
+                                N_GRID,
+                                inv_r,
+                                N_GRID,
+                                basis,
                                 2 * N_GRID) == RTGSFIT_ERR_ARGUMENT_SIZE);
 }
 
@@ -142,29 +164,82 @@ static void test_least_squares_matches_lapacke_dgelss(void)
     memcpy(b_reference, b, sizeof(b));
 
     int32_t rank = 0, info = -1;
-    CHECK(least_squares_solve(N_B, N_X, a, N_B * N_X, b, N_B, s, N_X, work, N_WORK, -1.0, &rank,
+    CHECK(least_squares_solve(N_B,
+                              N_X,
+                              a,
+                              N_B * N_X,
+                              b,
+                              N_B,
+                              s,
+                              N_X,
+                              work,
+                              N_WORK,
+                              -1.0,
+                              &rank,
                               &info) == RTGSFIT_OK);
     lapack_int rank_reference = 0;
-    const lapack_int info_reference =
-        LAPACKE_dgelss(LAPACK_COL_MAJOR, N_B, N_X, 1, a_reference, N_B, b_reference, N_B,
-                       s_reference, -1.0, &rank_reference);
+    const lapack_int info_reference = LAPACKE_dgelss(LAPACK_COL_MAJOR,
+                                                     N_B,
+                                                     N_X,
+                                                     1,
+                                                     a_reference,
+                                                     N_B,
+                                                     b_reference,
+                                                     N_B,
+                                                     s_reference,
+                                                     -1.0,
+                                                     &rank_reference);
     CHECK(info == 0 && info_reference == 0);
     CHECK(rank == N_X && rank_reference == N_X);
     for (int32_t i = 0; i < N_X; i++)
     {
         CHECK_CLOSE(b[i], b_reference[i], 0.0); /* bit-for-bit */
     }
-    CHECK(least_squares_solve(N_B, N_X, a, N_B * N_X, b, N_B, s, N_X, work, 10, -1.0, &rank,
+    CHECK(
+        least_squares_solve(N_B, N_X, a, N_B * N_X, b, N_B, s, N_X, work, 10, -1.0, &rank, &info) ==
+        RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(least_squares_solve(N_X - 1,
+                              N_X,
+                              a,
+                              (N_X - 1) * N_X,
+                              b,
+                              N_X - 1,
+                              s,
+                              N_X,
+                              work,
+                              N_WORK,
+                              -1.0,
+                              &rank,
                               &info) == RTGSFIT_ERR_ARGUMENT_SIZE);
-    CHECK(least_squares_solve(N_X - 1, N_X, a, (N_X - 1) * N_X, b, N_X - 1, s, N_X, work, N_WORK,
-                              -1.0, &rank, &info) == RTGSFIT_ERR_ARGUMENT_SIZE);
     a[0] = NAN;
-    CHECK(least_squares_solve(N_B, N_X, a, N_B * N_X, b, N_B, s, N_X, work, N_WORK, -1.0, &rank,
+    CHECK(least_squares_solve(N_B,
+                              N_X,
+                              a,
+                              N_B * N_X,
+                              b,
+                              N_B,
+                              s,
+                              N_X,
+                              work,
+                              N_WORK,
+                              -1.0,
+                              &rank,
                               &info) == RTGSFIT_ERR_FIT_NONFINITE_INPUT);
     CHECK(info == 0 && rank == 0);
     a[0] = 0.0;
     b[0] = INFINITY;
-    CHECK(least_squares_solve(N_B, N_X, a, N_B * N_X, b, N_B, s, N_X, work, N_WORK, -1.0, &rank,
+    CHECK(least_squares_solve(N_B,
+                              N_X,
+                              a,
+                              N_B * N_X,
+                              b,
+                              N_B,
+                              s,
+                              N_X,
+                              work,
+                              N_WORK,
+                              -1.0,
+                              &rank,
                               &info) == RTGSFIT_ERR_FIT_NONFINITE_INPUT);
 }
 
@@ -231,9 +306,17 @@ static void test_poisson_fixed_boundary(void)
     double edge_inv_mu0_r[N_EDGE], edge_g_edge[N_EDGE * N_EDGE];
     memset(edge_inv_mu0_r, 0, sizeof(edge_inv_mu0_r));
     memset(edge_g_edge, 0, sizeof(edge_g_edge));
-    const struct poisson_operator op = {
-        grid,   lower_band,     N_GRID * N_R, upper_band,  N_GRID * (N_R + 2), permutation,
-        N_GRID, edge_inv_mu0_r, N_EDGE,       edge_g_edge, N_EDGE * N_EDGE};
+    const struct poisson_operator op = {grid,
+                                        lower_band,
+                                        N_GRID * N_R,
+                                        upper_band,
+                                        N_GRID * (N_R + 2),
+                                        permutation,
+                                        N_GRID,
+                                        edge_inv_mu0_r,
+                                        N_EDGE,
+                                        edge_g_edge,
+                                        N_EDGE * N_EDGE};
 
     double rhs[N_GRID], psi[N_GRID], work[2 * N_GRID + 2 * N_EDGE];
     for (int32_t i = 0; i < N_GRID; i++)
@@ -252,11 +335,21 @@ static void test_poisson_fixed_boundary(void)
     }
 
     /* With a zero edge Green's function the free-boundary solution has psi = 0 on the edge. */
-    CHECK(poisson_solve_free_boundary(&op, rhs, N_GRID, psi, N_GRID, work,
+    CHECK(poisson_solve_free_boundary(&op,
+                                      rhs,
+                                      N_GRID,
+                                      psi,
+                                      N_GRID,
+                                      work,
                                       poisson_work_size(&grid)) == RTGSFIT_OK);
     CHECK_CLOSE(psi[0], 0.0, 0.0);
     CHECK_CLOSE(psi[N_GRID - 1], 0.0, 0.0);
-    CHECK(poisson_solve_free_boundary(&op, rhs, N_GRID, psi, N_GRID, work,
+    CHECK(poisson_solve_free_boundary(&op,
+                                      rhs,
+                                      N_GRID,
+                                      psi,
+                                      N_GRID,
+                                      work,
                                       poisson_work_size(&grid) - 1) == RTGSFIT_ERR_ARGUMENT_SIZE);
     struct poisson_operator invalid_op = op;
     invalid_op.n_lower_band--;

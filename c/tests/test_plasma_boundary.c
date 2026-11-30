@@ -6,6 +6,7 @@
  * the expected core mask was verified by hand.
  */
 #include <float.h>
+#include <math.h>
 
 #include "magnetic_nulls.h"
 #include "plasma_boundary.h"
@@ -27,9 +28,11 @@ static int32_t expected_mask[N_GRID];
 
 static const double expected_axis_r = 0.5504987458865702;
 static const double expected_axis_z = -0.00033762600061724556;
-static const double expected_xpt_r[3] = {0.3153374696769646, 0.14116510830539897,
+static const double expected_xpt_r[3] = {0.3153374696769646,
+                                         0.14116510830539897,
                                          0.31518440224014677};
-static const double expected_xpt_z[3] = {-0.5379372821229703, -0.0001838273485009369,
+static const double expected_xpt_z[3] = {-0.5379372821229703,
+                                         -0.0001838273485009369,
                                          0.5378137974139481};
 static const double boundary_psi = -0.029051824398111502;
 
@@ -84,9 +87,23 @@ static void test_find_nulls(void)
     int32_t xpt_n = -1, axis_found = 0;
     double axis_r = 0.0, axis_z = 0.0, axis_psi = 0.0;
 
-    const int32_t status = magnetic_nulls_find(
-        &grid, psi, N_GRID, mask_limiter, N_GRID, 1e-10, &axis_found, &axis_r, &axis_z, &axis_psi,
-        xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX, xpt_psi, N_XPT_MAX, &xpt_n);
+    const int32_t status = magnetic_nulls_find(&grid,
+                                               psi,
+                                               N_GRID,
+                                               mask_limiter,
+                                               N_GRID,
+                                               1e-10,
+                                               &axis_found,
+                                               &axis_r,
+                                               &axis_z,
+                                               &axis_psi,
+                                               xpt_r,
+                                               N_XPT_MAX,
+                                               xpt_z,
+                                               N_XPT_MAX,
+                                               xpt_psi,
+                                               N_XPT_MAX,
+                                               &xpt_n);
     CHECK(status == RTGSFIT_OK);
     CHECK(axis_found == 1);
     CHECK_CLOSE(axis_r, expected_axis_r, 1e-6);
@@ -96,7 +113,14 @@ static void test_find_nulls(void)
     for (int32_t i = 0; i < xpt_n && i < 3; i++)
     {
         int32_t found = 0;
-        CHECK(match_point(xpt_r[i], xpt_z[i], expected_xpt_r, 3, expected_xpt_z, 3, matched, 3,
+        CHECK(match_point(xpt_r[i],
+                          xpt_z[i],
+                          expected_xpt_r,
+                          3,
+                          expected_xpt_z,
+                          3,
+                          matched,
+                          3,
                           &found) == RTGSFIT_OK);
         CHECK(found == 1);
     }
@@ -109,9 +133,23 @@ static void test_find_nulls_too_many_xpts(void)
     int32_t xpt_n = 0, axis_found = 0;
     double axis_r, axis_z, axis_psi;
 
-    const int32_t status =
-        magnetic_nulls_find(&grid, psi, N_GRID, mask_limiter, N_GRID, 1e-10, &axis_found, &axis_r,
-                            &axis_z, &axis_psi, xpt_r, 2, xpt_z, 2, xpt_psi, 2, &xpt_n);
+    const int32_t status = magnetic_nulls_find(&grid,
+                                               psi,
+                                               N_GRID,
+                                               mask_limiter,
+                                               N_GRID,
+                                               1e-10,
+                                               &axis_found,
+                                               &axis_r,
+                                               &axis_z,
+                                               &axis_psi,
+                                               xpt_r,
+                                               2,
+                                               xpt_z,
+                                               2,
+                                               xpt_psi,
+                                               2,
+                                               &xpt_n);
     CHECK(status == RTGSFIT_ERR_TOO_MANY_XPTS);
     CHECK(xpt_n == 2);
 }
@@ -144,14 +182,133 @@ static void test_find_nulls_on_vertex(void)
     int32_t xpt_n = 0, axis_found = 0;
     double axis_r, axis_z, axis_psi;
 
-    const int32_t status =
-        magnetic_nulls_find(&grid, saddle_psi, N * N, saddle_mask, N * N, 1e-10, &axis_found,
-                            &axis_r, &axis_z, &axis_psi, xpt_r, 2, xpt_z, 2, xpt_psi, 2, &xpt_n);
+    const int32_t status = magnetic_nulls_find(&grid,
+                                               saddle_psi,
+                                               N * N,
+                                               saddle_mask,
+                                               N * N,
+                                               1e-10,
+                                               &axis_found,
+                                               &axis_r,
+                                               &axis_z,
+                                               &axis_psi,
+                                               xpt_r,
+                                               2,
+                                               xpt_z,
+                                               2,
+                                               xpt_psi,
+                                               2,
+                                               &xpt_n);
     CHECK(status == RTGSFIT_OK);
     CHECK(axis_found == 0);
     CHECK(xpt_n == 1);
     CHECK_CLOSE(xpt_r[0], 3.0, 1e-12);
     CHECK_CLOSE(xpt_z[0], 3.0, 1e-12);
+}
+
+static int32_t find_nulls_with_tolerance(double tolerance)
+{
+    const struct rtgsfit_grid grid = test_grid();
+    double xpt_r[N_XPT_MAX], xpt_z[N_XPT_MAX], xpt_psi[N_XPT_MAX];
+    int32_t xpt_n = 0, axis_found = 0;
+    double axis_r, axis_z, axis_psi;
+
+    return magnetic_nulls_find(&grid,
+                               psi,
+                               N_GRID,
+                               mask_limiter,
+                               N_GRID,
+                               tolerance,
+                               &axis_found,
+                               &axis_r,
+                               &axis_z,
+                               &axis_psi,
+                               xpt_r,
+                               N_XPT_MAX,
+                               xpt_z,
+                               N_XPT_MAX,
+                               xpt_psi,
+                               N_XPT_MAX,
+                               &xpt_n);
+}
+
+static void test_find_nulls_invalid_tolerance(void)
+{
+    CHECK(find_nulls_with_tolerance(0.0) == RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(find_nulls_with_tolerance(-1.0) == RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(find_nulls_with_tolerance(NAN) == RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(find_nulls_with_tolerance(INFINITY) == RTGSFIT_ERR_ARGUMENT_SIZE);
+}
+
+static void test_find_nulls_singular_hessian(void)
+{
+    enum
+    {
+        N = 7
+    };
+    double r[N], z[N], flat_psi[N * N], quadratic_psi[N * N];
+    int32_t mask[N * N];
+    double xpt_r[1], xpt_z[1], xpt_psi[1];
+    int32_t xpt_n = -1, axis_found = -1;
+    double axis_r, axis_z, axis_psi;
+    for (int32_t i = 0; i < N; i++)
+    {
+        r[i] = (double)i;
+        z[i] = (double)i;
+    }
+    for (int32_t i_z = 0; i_z < N; i_z++)
+    {
+        for (int32_t i_r = 0; i_r < N; i_r++)
+        {
+            const int32_t i = i_z * N + i_r;
+            flat_psi[i] = 0.0;
+            quadratic_psi[i] = (double)((i_r - 3) * (i_r - 3) + (i_z - 3) * (i_z - 3));
+            mask[i] = 1;
+        }
+    }
+    const struct rtgsfit_grid grid = {N, N, 1.0, 1.0, r, z};
+
+    CHECK(magnetic_nulls_find(&grid,
+                              flat_psi,
+                              N * N,
+                              mask,
+                              N * N,
+                              1e-10,
+                              &axis_found,
+                              &axis_r,
+                              &axis_z,
+                              &axis_psi,
+                              xpt_r,
+                              1,
+                              xpt_z,
+                              1,
+                              xpt_psi,
+                              1,
+                              &xpt_n) == RTGSFIT_OK);
+    CHECK(axis_found == 0);
+    CHECK(xpt_n == 0);
+
+    axis_found = -1;
+    xpt_n = -1;
+    CHECK(magnetic_nulls_find(&grid,
+                              quadratic_psi,
+                              N * N,
+                              mask,
+                              N * N,
+                              4.0,
+                              &axis_found,
+                              &axis_r,
+                              &axis_z,
+                              &axis_psi,
+                              xpt_r,
+                              1,
+                              xpt_z,
+                              1,
+                              xpt_psi,
+                              1,
+                              &xpt_n) == RTGSFIT_OK);
+    CHECK(axis_found == 0);
+    CHECK(xpt_n == 0);
 }
 
 static void test_find_nulls_argument_size(void)
@@ -161,12 +318,40 @@ static void test_find_nulls_argument_size(void)
     int32_t xpt_n = 0, axis_found = 0;
     double axis_r, axis_z, axis_psi;
 
-    CHECK(magnetic_nulls_find(&grid, psi, N_GRID - 1, mask_limiter, N_GRID, 1e-10, &axis_found,
-                              &axis_r, &axis_z, &axis_psi, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX,
-                              xpt_psi, N_XPT_MAX, &xpt_n) == RTGSFIT_ERR_ARGUMENT_SIZE);
-    CHECK(magnetic_nulls_find(&grid, psi, N_GRID, mask_limiter, N_GRID, 1e-10, &axis_found, &axis_r,
-                              &axis_z, &axis_psi, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX - 1, xpt_psi,
-                              N_XPT_MAX, &xpt_n) == RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(magnetic_nulls_find(&grid,
+                              psi,
+                              N_GRID - 1,
+                              mask_limiter,
+                              N_GRID,
+                              1e-10,
+                              &axis_found,
+                              &axis_r,
+                              &axis_z,
+                              &axis_psi,
+                              xpt_r,
+                              N_XPT_MAX,
+                              xpt_z,
+                              N_XPT_MAX,
+                              xpt_psi,
+                              N_XPT_MAX,
+                              &xpt_n) == RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(magnetic_nulls_find(&grid,
+                              psi,
+                              N_GRID,
+                              mask_limiter,
+                              N_GRID,
+                              1e-10,
+                              &axis_found,
+                              &axis_r,
+                              &axis_z,
+                              &axis_psi,
+                              xpt_r,
+                              N_XPT_MAX,
+                              xpt_z,
+                              N_XPT_MAX - 1,
+                              xpt_psi,
+                              N_XPT_MAX,
+                              &xpt_n) == RTGSFIT_ERR_ARGUMENT_SIZE);
 }
 
 static void test_is_core_side(void)
@@ -201,8 +386,17 @@ static void test_filter_xpts(void)
     int32_t keep[N_XPT_MAX];
     int32_t xpt_n = 6;
 
-    CHECK(magnetic_nulls_filter_xpts(0.0, 0.0, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX, xpt_psi,
-                                     N_XPT_MAX, &xpt_n, keep, N_XPT_MAX) == RTGSFIT_OK);
+    CHECK(magnetic_nulls_filter_xpts(0.0,
+                                     0.0,
+                                     xpt_r,
+                                     N_XPT_MAX,
+                                     xpt_z,
+                                     N_XPT_MAX,
+                                     xpt_psi,
+                                     N_XPT_MAX,
+                                     &xpt_n,
+                                     keep,
+                                     N_XPT_MAX) == RTGSFIT_OK);
     /* (1, 0) is hidden behind (0.5, 0), and (0, 1) behind (0, 0.5); the order is preserved. */
     const double expected_r[4] = {-0.5, 0.5, 0.0, 0.0};
     const double expected_z[4] = {0.0, 0.0, -0.5, 0.5};
@@ -216,13 +410,30 @@ static void test_filter_xpts(void)
     }
 
     xpt_n = 0;
-    CHECK(magnetic_nulls_filter_xpts(0.0, 0.0, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX, xpt_psi,
-                                     N_XPT_MAX, &xpt_n, keep, N_XPT_MAX) == RTGSFIT_OK);
+    CHECK(magnetic_nulls_filter_xpts(0.0,
+                                     0.0,
+                                     xpt_r,
+                                     N_XPT_MAX,
+                                     xpt_z,
+                                     N_XPT_MAX,
+                                     xpt_psi,
+                                     N_XPT_MAX,
+                                     &xpt_n,
+                                     keep,
+                                     N_XPT_MAX) == RTGSFIT_OK);
     CHECK(xpt_n == 0);
 
     xpt_n = N_XPT_MAX + 1;
-    CHECK(magnetic_nulls_filter_xpts(0.0, 0.0, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX, xpt_psi,
-                                     N_XPT_MAX, &xpt_n, keep,
+    CHECK(magnetic_nulls_filter_xpts(0.0,
+                                     0.0,
+                                     xpt_r,
+                                     N_XPT_MAX,
+                                     xpt_z,
+                                     N_XPT_MAX,
+                                     xpt_psi,
+                                     N_XPT_MAX,
+                                     &xpt_n,
+                                     keep,
                                      N_XPT_MAX) == RTGSFIT_ERR_ARGUMENT_SIZE);
 }
 
@@ -249,9 +460,23 @@ static void test_flood_fill(void)
     static int32_t mask[N_GRID];
     static int32_t queue[N_GRID];
 
-    const int32_t status = plasma_boundary_flood_fill(
-        &grid, psi, N_GRID, mask_limiter, N_GRID, boundary_psi, expected_axis_r, expected_axis_z,
-        expected_xpt_r, 3, expected_xpt_z, 3, 3, mask, N_GRID, queue, N_GRID);
+    const int32_t status = plasma_boundary_flood_fill(&grid,
+                                                      psi,
+                                                      N_GRID,
+                                                      mask_limiter,
+                                                      N_GRID,
+                                                      boundary_psi,
+                                                      expected_axis_r,
+                                                      expected_axis_z,
+                                                      expected_xpt_r,
+                                                      3,
+                                                      expected_xpt_z,
+                                                      3,
+                                                      3,
+                                                      mask,
+                                                      N_GRID,
+                                                      queue,
+                                                      N_GRID);
     CHECK(status == RTGSFIT_OK);
     int32_t n_different = 0;
     for (int32_t i = 0; i < N_GRID; i++)
@@ -271,9 +496,23 @@ static void test_flood_fill_axis_outside_core(void)
         mask[i] = 7;
     }
     /* With the boundary above every psi value, no point is in the core. */
-    const int32_t status = plasma_boundary_flood_fill(
-        &grid, psi, N_GRID, mask_limiter, N_GRID, DBL_MAX, expected_axis_r, expected_axis_z,
-        expected_xpt_r, 3, expected_xpt_z, 3, 3, mask, N_GRID, queue, N_GRID);
+    const int32_t status = plasma_boundary_flood_fill(&grid,
+                                                      psi,
+                                                      N_GRID,
+                                                      mask_limiter,
+                                                      N_GRID,
+                                                      DBL_MAX,
+                                                      expected_axis_r,
+                                                      expected_axis_z,
+                                                      expected_xpt_r,
+                                                      3,
+                                                      expected_xpt_z,
+                                                      3,
+                                                      3,
+                                                      mask,
+                                                      N_GRID,
+                                                      queue,
+                                                      N_GRID);
     CHECK(status == RTGSFIT_ERR_AXIS_OUTSIDE_CORE);
     CHECK(mask[0] == 7); /* unchanged on failure */
 }
@@ -285,23 +524,28 @@ static void test_select_boundary(void)
     int32_t diverted = -1;
 
     /* Diverted: 0.9 * 0.5 + 0.1 * 1.0 = 0.55 > limiter 0.3. */
-    CHECK(plasma_boundary_select(1.0, 0.3, xpt_psi, 2, 2, 0.9, 1e-10, &boundary_psi_out,
-                                 &diverted) == RTGSFIT_OK);
+    CHECK(
+        plasma_boundary_select(1.0, 0.3, xpt_psi, 2, 2, 0.9, 1e-10, &boundary_psi_out, &diverted) ==
+        RTGSFIT_OK);
     CHECK_CLOSE(boundary_psi_out, 0.55, 1e-15);
     CHECK(diverted == 1);
 
     /* Limited. */
-    CHECK(plasma_boundary_select(1.0, 0.7, xpt_psi, 2, 2, 0.9, 1e-10, &boundary_psi_out,
-                                 &diverted) == RTGSFIT_OK);
+    CHECK(
+        plasma_boundary_select(1.0, 0.7, xpt_psi, 2, 2, 0.9, 1e-10, &boundary_psi_out, &diverted) ==
+        RTGSFIT_OK);
     CHECK_CLOSE(boundary_psi_out, 0.7, 0.0);
     CHECK(diverted == 0);
 
-    CHECK(plasma_boundary_select(1.0, 1.0, xpt_psi, 2, 0, 0.9, 1e-10, &boundary_psi_out,
-                                 &diverted) == RTGSFIT_ERR_AXIS_EQUALS_BOUNDARY);
-    CHECK(plasma_boundary_select(1.0, 2.0, xpt_psi, 2, 0, 0.9, 1e-10, &boundary_psi_out,
-                                 &diverted) == RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS);
-    CHECK(plasma_boundary_select(1.0, 0.0, xpt_psi, 2, 3, 0.9, 1e-10, &boundary_psi_out,
-                                 &diverted) == RTGSFIT_ERR_ARGUMENT_SIZE);
+    CHECK(
+        plasma_boundary_select(1.0, 1.0, xpt_psi, 2, 0, 0.9, 1e-10, &boundary_psi_out, &diverted) ==
+        RTGSFIT_ERR_AXIS_EQUALS_BOUNDARY);
+    CHECK(
+        plasma_boundary_select(1.0, 2.0, xpt_psi, 2, 0, 0.9, 1e-10, &boundary_psi_out, &diverted) ==
+        RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS);
+    CHECK(
+        plasma_boundary_select(1.0, 0.0, xpt_psi, 2, 3, 0.9, 1e-10, &boundary_psi_out, &diverted) ==
+        RTGSFIT_ERR_ARGUMENT_SIZE);
 }
 
 static void test_limiter_psi(void)
@@ -316,16 +560,61 @@ static void test_limiter_psi(void)
     const double xpt_z[1] = {0.0};
     double limiter_psi = 0.0;
 
-    CHECK(plasma_boundary_limiter_psi(psi_values, 2, limiter_r, 2, limiter_z, 2, index, 8, weight,
-                                      8, 0.0, 0.0, xpt_r, 1, xpt_z, 1, 0,
+    CHECK(plasma_boundary_limiter_psi(psi_values,
+                                      2,
+                                      limiter_r,
+                                      2,
+                                      limiter_z,
+                                      2,
+                                      index,
+                                      8,
+                                      weight,
+                                      8,
+                                      0.0,
+                                      0.0,
+                                      xpt_r,
+                                      1,
+                                      xpt_z,
+                                      1,
+                                      0,
                                       &limiter_psi) == RTGSFIT_OK);
     CHECK_CLOSE(limiter_psi, 3.0, 0.0);
-    CHECK(plasma_boundary_limiter_psi(psi_values, 2, limiter_r, 2, limiter_z, 2, index, 8, weight,
-                                      8, 0.0, 0.0, xpt_r, 1, xpt_z, 1, 1,
+    CHECK(plasma_boundary_limiter_psi(psi_values,
+                                      2,
+                                      limiter_r,
+                                      2,
+                                      limiter_z,
+                                      2,
+                                      index,
+                                      8,
+                                      weight,
+                                      8,
+                                      0.0,
+                                      0.0,
+                                      xpt_r,
+                                      1,
+                                      xpt_z,
+                                      1,
+                                      1,
                                       &limiter_psi) == RTGSFIT_OK);
     CHECK_CLOSE(limiter_psi, 2.0, 0.0);
-    CHECK(plasma_boundary_limiter_psi(psi_values, 2, limiter_r, 2, limiter_z, 2, index, 7, weight,
-                                      8, 0.0, 0.0, xpt_r, 1, xpt_z, 1, 1,
+    CHECK(plasma_boundary_limiter_psi(psi_values,
+                                      2,
+                                      limiter_r,
+                                      2,
+                                      limiter_z,
+                                      2,
+                                      index,
+                                      7,
+                                      weight,
+                                      8,
+                                      0.0,
+                                      0.0,
+                                      xpt_r,
+                                      1,
+                                      xpt_z,
+                                      1,
+                                      1,
                                       &limiter_psi) == RTGSFIT_ERR_ARGUMENT_SIZE);
 }
 
@@ -352,6 +641,8 @@ int main(void)
     RUN_TEST(test_find_nulls);
     RUN_TEST(test_find_nulls_too_many_xpts);
     RUN_TEST(test_find_nulls_on_vertex);
+    RUN_TEST(test_find_nulls_invalid_tolerance);
+    RUN_TEST(test_find_nulls_singular_hessian);
     RUN_TEST(test_find_nulls_argument_size);
     RUN_TEST(test_is_core_side);
     RUN_TEST(test_filter_xpts);

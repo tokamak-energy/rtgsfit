@@ -128,14 +128,20 @@ class Preshot:
         return cls(converted)
 
     def content_hash(self) -> str:
-        """Hash of every quantity that is compiled into C; used to cache the compiled library."""
+        """Hash of solver and capture preshot values compiled into C; used to cache the library."""
         digest = hashlib.sha256()
-        for node in dd.C_NODES:
+        for node in dd.COMPILED_NODES:
             _, group, name = node.path
             value = np.ascontiguousarray(self.groups[group][name])
             digest.update(node.key.encode())
             digest.update(str(value.dtype).encode())
-            digest.update(value.tobytes())
+            if node.dtype == "str":
+                for item in np.asarray(value, dtype=object).reshape(-1):
+                    encoded = str(item).encode("utf-8")
+                    digest.update(len(encoded).to_bytes(8, "little"))
+                    digest.update(encoded)
+            else:
+                digest.update(value.tobytes())
         return digest.hexdigest()[:16]
 
     def summary(self) -> str:

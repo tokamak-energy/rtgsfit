@@ -35,13 +35,13 @@ enum rtgsfit_status
     RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS = 32, /* boundary_psi > axis_psi */
     RTGSFIT_ERR_ARGUMENT_SIZE = 64,       /* an array length does not match the preshot */
     RTGSFIT_ERR_LAPACK = 128,             /* LAPACK dgelss returned a non-zero `info` */
-    RTGSFIT_ERR_FIT_INVALID_ARGUMENT = 256,
-    RTGSFIT_ERR_FIT_NO_CONVERGENCE = 512,
-    RTGSFIT_ERR_FIT_NONFINITE_INPUT = 1024,
-    RTGSFIT_ERR_FIT_RESOURCE_FAILURE = 2048,
+    RTGSFIT_ERR_FIT_INVALID_ARGUMENT = 256,  /* LAPACK rejected an argument (info < 0) */
+    RTGSFIT_ERR_FIT_NO_CONVERGENCE = 512,    /* LAPACK did not converge (info > 0) */
+    RTGSFIT_ERR_FIT_NONFINITE_INPUT = 1024,  /* fit_matrix or fit_target contains NaN or infinity */
+    RTGSFIT_ERR_FIT_RESOURCE_FAILURE = 2048, /* LAPACK could not allocate workspace */
 };
 
-/** Classify LAPACK info as success, invalid argument or nonconvergence; retain raw info separately. */
+/* Classify LAPACK info as success, invalid argument or nonconvergence; retain raw info separately. */
 int32_t rtgsfit_status_from_lapack_info(const int32_t info);
 
 /*
@@ -63,8 +63,11 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  *   fit_dof                   fitted DOF values, not weighted: plasma first, then passive
  *   constraint_measured       unweighted constraint values after sensor replacement
  *   constraint_reconstructed  unweighted constraints predicted by the fitted equilibrium
- *   xpt_r, xpt_z, xpt_psi     x-points sorted by descending psi; only the first `*xpt_n` are valid
- *   xpt_n                     number of valid x-points
+ *   xpt_r, xpt_z, xpt_psi     output arrays with capacity N_XPT_MAX; all lengths must match
+ *   xpt_r                     R coordinates [m], sorted by descending psi
+ *   xpt_z                     Z coordinates [m], sorted by descending psi
+ *   xpt_psi                   x-point flux [same units as psi], sorted by descending psi
+ *   xpt_n                     number of valid entries in those arrays; 0 through N_XPT_MAX
  *   xpt_diverted              1 if an x-point sets the boundary, 0 if the plasma is limited
  *   ip                        plasma current [A]
  *   axis_psi, axis_r, axis_z  magnetic axis [psi units, m, m]
@@ -141,12 +144,18 @@ enum rtgsfit_size_index
     RTGSFIT_SIZE_COUNT
 };
 
-/* Returns RTGSFIT_ERR_ARGUMENT_SIZE unless n_sizes == RTGSFIT_SIZE_COUNT. */
+/*
+ * Copy the compiled-in problem sizes to `sizes`.
+ * Call once after loading the library, before allocating buffers for `rtgsfit()` calls.
+ * Returns RTGSFIT_ERR_ARGUMENT_SIZE unless n_sizes == RTGSFIT_SIZE_COUNT.
+ */
 int32_t rtgsfit_get_sizes(int32_t sizes[], const int32_t n_sizes);
 
 /*
- * The CRC-32 (as zlib) of every value of the compiled-in preshot, sizes first, in the order of
- * rtgsfit.data_dictionary.C_NODES. A caller can compare it with the preshot it expects.
+ * Return the CRC-32 (as zlib) of every compiled-in preshot value.
+ *
+ * Sizes are included first, in the order of rtgsfit.data_dictionary.C_NODES. A caller can compare
+ * the result with the preshot it expects.
  */
 uint32_t rtgsfit_get_preshot_checksum(void);
 
@@ -173,9 +182,13 @@ enum rtgsfit_timer
     RTGSFIT_TIMER_COUNT
 };
 
+/* Reset accumulated per-section CPU times to zero. */
 void rtgsfit_timing_reset(void);
 
-/* Returns RTGSFIT_ERR_ARGUMENT_SIZE unless n_time_us == RTGSFIT_TIMER_COUNT. */
+/*
+ * Copy accumulated per-section CPU times to `time_us`.
+ * Returns RTGSFIT_ERR_ARGUMENT_SIZE unless n_time_us == RTGSFIT_TIMER_COUNT.
+ */
 int32_t rtgsfit_timing_get(double time_us[], const int32_t n_time_us);
 
 #endif /* RTGSFIT_H */

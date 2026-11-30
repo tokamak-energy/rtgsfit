@@ -16,7 +16,7 @@ enum
 };
 
 /*
- * The largest psi over the limiter points that are on the core side of every x-point.
+ * Compute the largest psi over the limiter points that are on the core side of every x-point.
  *
  * limiter_grid_index and limiter_grid_weight are row-major [n_limiter][PLASMA_BOUNDARY_N_INTERP].
  * Row i gives the grid indices of the four grid points around limiter point i, and their
@@ -89,6 +89,8 @@ int32_t plasma_boundary_flood_fill(const struct rtgsfit_grid *grid,
                                    const int32_t n_queue);
 
 /*
+ * Normalise psi to zero on the axis and one on the boundary inside the plasma core.
+ *
  * psi_norm = (psi - axis_psi) / (boundary_psi - axis_psi) inside the plasma core
  * (mask && mask_limiter), and 1 elsewhere. All arrays are grid arrays of length n.
  */

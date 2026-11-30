@@ -84,8 +84,9 @@ length. Explain storage order once in the dictionary, not on every node.
 `-Wall -Wextra -Wpedantic -Wshadow -Wvla -Wstrict-prototypes -Warray-bounds` and no warnings.
 
 **Formatting** is `.clang-format`: Allman braces (opening braces on their own lines), 4-space
-indent, 100 columns, braces on every `if`/`for`/`while`, one parameter per line when a signature
-does not fit on one line. This follows the ST40 PCS style guide. Hierarchical names follow GSFit.
+indent, 100 columns, braces on every `if`/`for`/`while`. Keep calls and function signatures on one
+line when they fit; otherwise use one argument or parameter per line, without packing several
+onto a continuation line. This follows the ST40 PCS style guide. Hierarchical names follow GSFit.
 Python retains its existing Ruff 120-column limit; PCS's C whitespace rules do not apply to Python.
 
 **Arrays and sizes.**

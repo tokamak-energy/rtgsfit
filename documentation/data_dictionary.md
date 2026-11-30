@@ -29,7 +29,7 @@ the axes in reverse order. `SIZES.N_R` means `PRESHOT.SIZES:N_R`; `COIL` also re
 | `N_PASSIVE` | Number of passive-structure degrees of freedom |
 | `N_FIT_DOF` | Number of unknowns of the least-squares problem, N_PLASMA + N_PASSIVE |
 | `N_XPT_MAX` | Maximum number of x-points that are stored |
-| `N_COIL_SIGNAL` | Number of PCS coil signals (Python only) |
+| `N_COIL_SIGNAL` | Number of PCS coil signals, derived from `COIL:COIL_SIGNALS` |
 | `N_INTERP` | 4, the points of a bilinear interpolation stencil |
 | `N_R_PLUS_2` | N_R + 2 |
 | `N_OUTLINE` | Number of points stored for the boundary outline (Python only) |
@@ -53,7 +53,7 @@ The computational grid.
 | `PRESHOT.GRID:INV_R` | `GRID_INV_R` | `(SIZES.N_GRID)` | float64 | 1 / metre | 1 / R; FF_PRIME_MU0 fits FF-prime / mu0 |
 | `PRESHOT.GRID:MASK_LIMITER` | `GRID_MASK_LIMITER` | `(SIZES.N_GRID)` | int32 | dimensionless | Fixed geometry mask: 1 where plasma current is allowed; 0 in excluded regions |
 | `PRESHOT.GRID:G_COIL` | `GRID_G_COIL` | `(SIZES.N_GRID, SIZES.N_COIL)` | float64 | weber / ampere | Greens function: psi on the grid per unit coil current |
-| `PRESHOT.GRID:G_PASSIVE` | `GRID_G_PASSIVE` | `(SIZES.N_GRID, SIZES.N_PASSIVE)` | float64 | weber / ampere | Greens function: psi on the grid per unit passive degree of freedom |
+| `PRESHOT.GRID:G_PASSIVE` | `GRID_G_PASSIVE` | `(SIZES.N_GRID, SIZES.N_PASSIVE)` | float64 | mixed | Greens function: psi on the grid per unit passive DOF; each column follows FIT:DOF_UNITS |
 
 ### `PRESHOT.EDGE`
 
@@ -94,10 +94,10 @@ Magnetic signals, sensor replacement and coil response.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
-| `PRESHOT.CONSTRAINT:NAMES` |  | `(SIZES.N_CONSTRAINT)` | str | dimensionless | Constraint names: flux loops, then Bp probes, then Rogowski coils |
+| `PRESHOT.CONSTRAINT:NAMES` | `CONSTRAINT_NAMES` | `(SIZES.N_CONSTRAINT)` | str | dimensionless | Constraint names: flux loops, then Bp probes, then Rogowski coils |
 | `PRESHOT.CONSTRAINT:G_COIL` | `CONSTRAINT_G_COIL` | `(SIZES.N_CONSTRAINT, SIZES.N_COIL)` | float64 | mixed | Greens function: constraint value per unit coil current |
 | `PRESHOT.CONSTRAINT:REPLACEMENT` | `CONSTRAINT_REPLACEMENT` | `(SIZES.N_CONSTRAINT, SIZES.N_MAG_SIGNAL)` | float64 | dimensionless | Maps mag_signal to measured constraints; a faulty sensor can use a combination of signals |
-| `PRESHOT.CONSTRAINT:MAG_SIGNALS` |  | `(SIZES.N_MAG_SIGNAL)` | str | dimensionless | PCS magnetic signal names in REPLACEMENT column order |
+| `PRESHOT.CONSTRAINT:MAG_SIGNALS` | `CONSTRAINT_MAG_SIGNALS` | `(SIZES.N_MAG_SIGNAL)` | str | dimensionless | PCS magnetic signal names in REPLACEMENT column order |
 
 ### `PRESHOT.FIT`
 
@@ -105,9 +105,9 @@ The weighted least-squares problem fit_matrix fit_dof = fit_target.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
-| `PRESHOT.FIT:TARGET_NAMES` |  | `(SIZES.N_FIT_TARGET)` | str | dimensionless | Names of the rows of fit_target: constraints, then regularisations |
-| `PRESHOT.FIT:DOF_NAMES` |  | `(SIZES.N_FIT_DOF)` | str | dimensionless | Names of the entries of fit_dof: plasma, then passive degrees of freedom |
-| `PRESHOT.FIT:DOF_UNITS` |  | `(SIZES.N_FIT_DOF)` | str | dimensionless | Physical units of each fitted plasma or passive DOF |
+| `PRESHOT.FIT:TARGET_NAMES` | `FIT_TARGET_NAMES` | `(SIZES.N_FIT_TARGET)` | str | dimensionless | Names of the rows of fit_target: constraints, then regularisations |
+| `PRESHOT.FIT:DOF_NAMES` | `FIT_DOF_NAMES` | `(SIZES.N_FIT_DOF)` | str | dimensionless | Names of the entries of fit_dof: plasma, then passive degrees of freedom |
+| `PRESHOT.FIT:DOF_UNITS` | `FIT_DOF_UNITS` | `(SIZES.N_FIT_DOF)` | str | dimensionless | Physical units of each fitted plasma or passive DOF |
 | `PRESHOT.FIT:WEIGHT` | `FIT_WEIGHT` | `(SIZES.N_FIT_TARGET)` | float64 | mixed | Constraint weights (1 / uncertainty), followed by regularisation weights |
 | `PRESHOT.FIT:G_GRID` | `FIT_G_GRID` | `(SIZES.N_FIT_TARGET, SIZES.N_GRID)` | float64 | dimensionless | Greens function: weighted fit_target per unit j_phi in each grid cell, including d_r d_z |
 | `PRESHOT.FIT:G_PASSIVE` | `FIT_G_PASSIVE` | `(SIZES.N_FIT_TARGET, SIZES.N_PASSIVE)` | float64 | dimensionless | Greens function: weighted fit_target per unit passive DOF; the passive columns of fit_matrix |
@@ -128,9 +128,9 @@ PF coil circuits and the coil matrix that makes their currents from coil_signal.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
-| `PRESHOT.COIL:NAMES` |  | `(SIZES.N_COIL)` | str | dimensionless | PF coil circuit names |
-| `PRESHOT.COIL:COIL_SIGNALS` |  | `(len(COIL:COIL_SIGNALS))` | str | dimensionless | PCS coil signal names in MATRIX row order |
-| `PRESHOT.COIL:MATRIX` |  | `(len(COIL:COIL_SIGNALS), SIZES.N_COIL)` | float64 | dimensionless | Maps PCS signals to PF coil currents before the fit: coil_current = coil_signal @ MATRIX |
+| `PRESHOT.COIL:NAMES` | `COIL_NAMES` | `(SIZES.N_COIL)` | str | dimensionless | PF coil circuit names |
+| `PRESHOT.COIL:COIL_SIGNALS` | `COIL_COIL_SIGNALS` | `(len(COIL:COIL_SIGNALS))` | str | dimensionless | PCS coil signal names in MATRIX row order |
+| `PRESHOT.COIL:MATRIX` | `COIL_MATRIX` | `(len(COIL:COIL_SIGNALS), SIZES.N_COIL)` | float64 | dimensionless | Maps PCS signals to PF coil currents before the fit: coil_current = coil_signal @ MATRIX |
 
 ### `PRESHOT.INITIAL`
 
@@ -138,8 +138,8 @@ State before the first call.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
-| `PRESHOT.INITIAL:PSI_NORM` |  | `(SIZES.N_GRID)` | float64 | dimensionless | psi_norm at the first call |
-| `PRESHOT.INITIAL:MASK` |  | `(SIZES.N_GRID)` | int32 | dimensionless | Plasma mask at the first call |
+| `PRESHOT.INITIAL:PSI_NORM` | `INITIAL_PSI_NORM` | `(SIZES.N_GRID)` | float64 | dimensionless | psi_norm at the first call |
+| `PRESHOT.INITIAL:MASK` | `INITIAL_MASK` | `(SIZES.N_GRID)` | int32 | dimensionless | Plasma mask at the first call |
 
 ### `PRESHOT.INFO`
 
@@ -147,10 +147,10 @@ Provenance.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
-| `PRESHOT.INFO:SETTINGS` |  | scalar | str | dimensionless | Archived JSON settings that produced the preshot |
-| `PRESHOT.INFO:MU0` |  | scalar | float64 | henry / metre | Permeability used for the current basis |
-| `PRESHOT.INFO:PSI_TO_WB` |  | scalar | float64 | dimensionless | Native-to-weber factor; 1 for all new preshots, 2 pi only for legacy analytic Wb/rad archives |
-| `PRESHOT.INFO:SOURCE` |  | scalar | str | dimensionless | Database reader and code version that produced the preshot |
+| `PRESHOT.INFO:SETTINGS` | `INFO_SETTINGS` | scalar | str | dimensionless | Archived JSON settings that produced the preshot |
+| `PRESHOT.INFO:MU0` | `INFO_MU0` | scalar | float64 | henry / metre | Permeability used for the current basis |
+| `PRESHOT.INFO:PSI_TO_WB` | `INFO_PSI_TO_WB` | scalar | float64 | dimensionless | Native-to-weber factor; 1 for all new preshots, 2 pi only for legacy analytic Wb/rad archives |
+| `PRESHOT.INFO:SOURCE` | `INFO_SOURCE` | scalar | str | dimensionless | Database reader and code version that produced the preshot |
 
 ## Results
 

@@ -60,10 +60,6 @@ INPUTS: dict[str, Spec] = {
 }
 
 
-class _CDimension(ctypes.Structure):
-    _fields_ = [("name", ctypes.c_char_p), ("size", ctypes.c_size_t)]
-
-
 class _CVariable(ctypes.Structure):
     _fields_ = [
         ("group", ctypes.c_char_p),
@@ -79,6 +75,25 @@ class _CVariable(ctypes.Structure):
 def _full_preshot_checksum(preshot: Preshot) -> int:
     checksum = 0
     for node in dd.PRESHOT_NODES:
+        _, group, name = node.path
+        checksum = zlib.crc32(node.key.encode() + b"\0", checksum)
+        checksum = zlib.crc32(node.dtype.encode() + b"\0", checksum)
+        value = preshot[f"{group}:{name}"]
+        if node.dtype == "str":
+            for item in np.asarray(value, dtype=object).reshape(-1):
+                encoded = str(item).encode("utf-8")
+                checksum = zlib.crc32(len(encoded).to_bytes(8, "little"), checksum)
+                checksum = zlib.crc32(encoded, checksum)
+        else:
+            dtype = np.dtype(node.dtype).newbyteorder("<")
+            data = np.ascontiguousarray(value, dtype=dtype).tobytes()
+            checksum = zlib.crc32(data, checksum)
+    return checksum
+
+
+def _capture_metadata_checksum(preshot: Preshot) -> int:
+    checksum = 0
+    for node in dd.CAPTURE_NODES:
         _, group, name = node.path
         checksum = zlib.crc32(node.key.encode() + b"\0", checksum)
         checksum = zlib.crc32(node.dtype.encode() + b"\0", checksum)
@@ -186,6 +201,10 @@ def write_capture(path: str | Path, capture: Capture, library_path: str | Path |
     library.cdll.rtgsfit_get_preshot_checksum.argtypes = []
     if library.cdll.rtgsfit_get_preshot_checksum() != solver_preshot_checksum(capture.preshot):
         raise ValueError("capture preshot does not match the compiled solver")
+    library.cdll.rtgsfit_capture_metadata_checksum.restype = ctypes.c_uint32
+    library.cdll.rtgsfit_capture_metadata_checksum.argtypes = []
+    if library.cdll.rtgsfit_capture_metadata_checksum() != _capture_metadata_checksum(capture.preshot):
+        raise ValueError("capture metadata does not match the compiled library")
     function = library.cdll.rtgsfit_capture_write
     function.restype = ctypes.c_int32
     function.argtypes = [
@@ -194,7 +213,6 @@ def write_capture(path: str | Path, capture: Capture, library_path: str | Path |
         ctypes.c_char_p,
         ctypes.c_char_p,
         ctypes.c_int32,
-        ctypes.POINTER(_CDimension),
         ctypes.c_int32,
         ctypes.POINTER(_CVariable),
         ctypes.c_int32,
@@ -202,25 +220,15 @@ def write_capture(path: str | Path, capture: Capture, library_path: str | Path |
     library.cdll.rtgsfit_capture_last_error.restype = ctypes.c_char_p
 
     keepalive: list[Any] = []
-    dimension_names = [name.encode() for name in sizes]
-    keepalive.extend(dimension_names)
-    dimensions = (_CDimension * len(sizes))(
-        *(_CDimension(name, size) for name, size in zip(dimension_names, sizes.values(), strict=True))
-    )
 
     variables: list[tuple[str, str, str, tuple[str, ...], Any]] = []
-    for node in dd.PRESHOT_NODES:
-        if node.c_name is not None:
-            continue
-        _, group, name = node.path
-        variables.append((f"PRESHOT/{group}", name, node.dtype, node.shape, capture.preshot[f"{group}:{name}"]))
     for name, (_, dims) in INPUTS.items():
         value = (
             capture.signals.coil_current(capture.preshot) if name == "coil_current" else getattr(capture.signals, name)
         )
         variables.append(("INPUT", name, "float64", dims, value))
     for name, (dtype, dims) in OUTPUTS.items():
-        shape = (sizes["N_TIME"], *(sizes[dim] for dim in dims))
+        shape = (len(capture.slices), *(sizes[dim] for dim in dims))
         value = np.asarray([getattr(item, name) for item in capture.slices], dtype=dtype).reshape(shape)
         variables.append(("OUTPUT", name, dtype, ("N_TIME", *dims), value))
     if timed:
@@ -265,7 +273,7 @@ def write_capture(path: str | Path, capture: Capture, library_path: str | Path |
         capture.preshot_source.encode(),
         capture.code_version.encode(),
     )
-    status = function(encoded_path, *metadata, int(timed), dimensions, len(sizes), c_variables, len(variables))
+    status = function(encoded_path, *metadata, int(timed), len(capture.slices), c_variables, len(variables))
     if status != 0:
         error = library.cdll.rtgsfit_capture_last_error()
         raise OSError(

@@ -40,7 +40,7 @@ static int32_t null_candidate_at(const struct rtgsfit_grid *grid,
         0.25 * (psi[i + 1 + n_r] - psi[i - 1 + n_r] - psi[i + 1 - n_r] + psi[i - 1 - n_r]);
 
     const double determinant = psi_rr * psi_zz - psi_rz * psi_rz;
-    if (fabs(determinant) < tolerance)
+    if (fabs(determinant) <= tolerance)
     {
         return RTGSFIT_OK;
     }
@@ -80,6 +80,10 @@ int32_t magnetic_nulls_find(const struct rtgsfit_grid *grid,
     {
         return status;
     }
+    if (!isfinite(tolerance) || tolerance <= 0.0)
+    {
+        return RTGSFIT_ERR_ARGUMENT_SIZE;
+    }
     RTGSFIT_CHECK_SIZE(n_psi, grid_n_grid(grid));
     RTGSFIT_CHECK_SIZE(n_mask_limiter, grid_n_grid(grid));
     RTGSFIT_CHECK_MIN_SIZE(n_xpt_r, 1);
@@ -95,8 +99,12 @@ int32_t magnetic_nulls_find(const struct rtgsfit_grid *grid,
         return RTGSFIT_ERR_ARGUMENT_SIZE;
     }
 
-    static const int32_t corner_d_i_r[4] = {0, 1, 0, 1};
-    static const int32_t corner_d_i_z[4] = {0, 0, 1, 1};
+    enum
+    {
+        N_CELL_CORNERS = 4
+    };
+    static const int32_t corner_d_i_r[N_CELL_CORNERS] = {0, 1, 0, 1};
+    static const int32_t corner_d_i_z[N_CELL_CORNERS] = {0, 0, 1, 1};
 
     *axis_found = 0;
     *xpt_n = 0;
@@ -112,7 +120,7 @@ int32_t magnetic_nulls_find(const struct rtgsfit_grid *grid,
             double best_z = 0.0;
             struct null_candidate best = {0.0, 0.0, 0.0, 0.0};
 
-            for (int32_t k = 0; k < 4; k++)
+            for (int32_t k = 0; k < N_CELL_CORNERS; k++)
             {
                 const int32_t corner_i_r = i_r + corner_d_i_r[k];
                 const int32_t corner_i_z = i_z + corner_d_i_z[k];
@@ -123,9 +131,14 @@ int32_t magnetic_nulls_find(const struct rtgsfit_grid *grid,
                     continue;
                 }
                 int32_t candidate_found = 0;
-                const int32_t candidate_status =
-                    null_candidate_at(grid, psi, n_psi, corner_i_r, corner_i_z, tolerance,
-                                      &candidate, &candidate_found);
+                const int32_t candidate_status = null_candidate_at(grid,
+                                                                   psi,
+                                                                   n_psi,
+                                                                   corner_i_r,
+                                                                   corner_i_z,
+                                                                   tolerance,
+                                                                   &candidate,
+                                                                   &candidate_found);
                 if (candidate_status != RTGSFIT_OK)
                 {
                     return candidate_status;
@@ -246,15 +259,15 @@ int32_t magnetic_nulls_filter_xpts(double axis_r,
     }
     RTGSFIT_CHECK_MIN_SIZE(n_keep, *xpt_n);
 
-    const int32_t n = *xpt_n;
-    for (int32_t i = 0; i < n; i++)
+    const int32_t n_xpt_before_filtering = *xpt_n;
+    for (int32_t i = 0; i < n_xpt_before_filtering; i++)
     {
         keep[i] = 1;
     }
     /* Every x-point, including ones already removed, can hide the others. */
-    for (int32_t i = 0; i < n; i++)
+    for (int32_t i = 0; i < n_xpt_before_filtering; i++)
     {
-        for (int32_t j = 0; j < n; j++)
+        for (int32_t j = 0; j < n_xpt_before_filtering; j++)
         {
             if (j == i)
             {
@@ -269,7 +282,7 @@ int32_t magnetic_nulls_filter_xpts(double axis_r,
         }
     }
     int32_t n_kept = 0;
-    for (int32_t i = 0; i < n; i++)
+    for (int32_t i = 0; i < n_xpt_before_filtering; i++)
     {
         if (keep[i])
         {

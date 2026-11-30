@@ -18,7 +18,7 @@
 #include "plasma_boundary.h"
 #include "preshot_sizes.h"
 
-/* C forbids zero-length arrays, so optional dimensions are allocated at least one element. */
+/* N_COIL must be nonzero; optional dimensions are padded to avoid zero-length C arrays. */
 #define PRESHOT_AT_LEAST_ONE(n) ((n) > 0 ? (n) : 1)
 
 /* CRC-32 of every size and node value (see write_preshot.c), to identify the compiled preshot */
@@ -34,7 +34,24 @@ extern const double GRID_Z_FLAT[N_GRID];          /* [m] Z at each grid point */
 extern const double GRID_INV_R[N_GRID];           /* [1/m] 1 / R */
 extern const int32_t GRID_MASK_LIMITER[N_GRID];   /* 1 in the allowed plasma region, 0 elsewhere */
 extern const double GRID_G_COIL[N_GRID * N_COIL]; /* psi per ampere of coil current */
+/* [N_GRID][N_PASSIVE] psi per unit passive DOF; units for each column follow FIT:DOF_UNITS. */
 extern const double GRID_G_PASSIVE[N_GRID * PRESHOT_AT_LEAST_ONE(N_PASSIVE)];
+
+/* Capture metadata not needed by the solver. */
+extern const char *const CONSTRAINT_NAMES[N_CONSTRAINT];
+extern const char *const CONSTRAINT_MAG_SIGNALS[N_MAG_SIGNAL];
+extern const char *const FIT_TARGET_NAMES[N_FIT_TARGET];
+extern const char *const FIT_DOF_NAMES[N_FIT_DOF];
+extern const char *const FIT_DOF_UNITS[N_FIT_DOF];
+extern const char *const COIL_NAMES[N_COIL];
+extern const char *const COIL_COIL_SIGNALS[PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL)];
+extern const double COIL_MATRIX[PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL) * N_COIL];
+extern const double INITIAL_PSI_NORM[N_GRID];
+extern const int32_t INITIAL_MASK[N_GRID];
+extern const char *const INFO_SETTINGS;
+extern const double INFO_MU0;
+extern const double INFO_PSI_TO_WB;
+extern const char *const INFO_SOURCE;
 
 /* EDGE: the edge of the grid, in edge order */
 extern const double EDGE_R[N_EDGE];

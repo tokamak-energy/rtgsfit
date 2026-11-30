@@ -30,8 +30,13 @@ static int32_t test_failures = 0;
         const double check_expected_ = (expected);                                                 \
         if (!(fabs(check_actual_ - check_expected_) <= (tolerance)))                               \
         {                                                                                          \
-            fprintf(stderr, "FAILED %s:%d: %s = %.17g, expected %.17g\n", __FILE__, __LINE__,      \
-                    #actual, check_actual_, check_expected_);                                      \
+            fprintf(stderr,                                                                        \
+                    "FAILED %s:%d: %s = %.17g, expected %.17g\n",                                  \
+                    __FILE__,                                                                      \
+                    __LINE__,                                                                      \
+                    #actual,                                                                       \
+                    check_actual_,                                                                 \
+                    check_expected_);                                                              \
             test_failures++;                                                                       \
         }                                                                                          \
     } while (0)

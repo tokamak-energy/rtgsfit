@@ -11,7 +11,7 @@
 
 #ifdef RTGSFIT_TIMING
 
-/* Thread CPU time in nanoseconds. */
+/* Return the current thread CPU time in nanoseconds. */
 uint64_t timing_now_ns(void);
 
 /* Add the time since `start_ns` to `timer`, and return the current time. */

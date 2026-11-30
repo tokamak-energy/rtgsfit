@@ -23,9 +23,13 @@ def test_names_are_valid_mdsplus_names() -> None:
 
 def test_every_c_node_is_declared_in_preshot_h() -> None:
     header = (c_directory() / "src" / "preshot.h").read_text()
-    declared = set(re.findall(r"extern const \w+ (\w+)\s*[\[;]", header))
+    declared = set(re.findall(r"extern const (?:\w+|char \*const) (\w+)\s*[\[;]", header))
     sizes_enum = set(dd.SIZE_NAMES)
-    expected = {node.c_name for node in dd.C_NODES if node.c_name not in sizes_enum}
+    expected = {
+        node.c_name or f"{node.path[1]}_{node.path[2]}"
+        for node in dd.COMPILED_NODES
+        if node.c_name not in sizes_enum
+    }
     assert declared == expected | {"PRESHOT_CHECKSUM"}
 
 

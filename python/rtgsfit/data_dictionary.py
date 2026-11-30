@@ -59,6 +59,7 @@ class Node:
     dtype: DataType = "float64"
     c_name: str | None = None
     dims: tuple[str, ...] = field(default=())
+    capture_name: str | None = None
 
     @property
     def mds_path(self) -> str:
@@ -123,6 +124,7 @@ def _preshot_nodes() -> list[Node]:
         shape: tuple[str, ...] = (),
         dtype: DataType = "float64",
         in_c: bool = True,
+        in_capture: bool = False,
     ) -> Node:
         return Node(
             ("PRESHOT", group, node),
@@ -132,6 +134,7 @@ def _preshot_nodes() -> list[Node]:
             shape,
             dtype,
             c_name=f"{group}_{node}" if in_c else None,
+            capture_name=f"{group}_{node}" if in_capture else None,
         )
 
     nodes = [
@@ -168,8 +171,8 @@ def _preshot_nodes() -> list[Node]:
             "GRID",
             "G_PASSIVE",
             "NUMERIC",
-            "weber / ampere",
-            "Greens function: psi on the grid per unit passive degree of freedom",
+            "mixed",
+            "Greens function: psi on the grid per unit passive DOF; each column follows FIT:DOF_UNITS",
             ("N_GRID", "N_PASSIVE"),
         ),
         # EDGE
@@ -255,6 +258,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_CONSTRAINT",),
             "str",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "CONSTRAINT",
@@ -281,6 +285,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_MAG_SIGNAL",),
             "str",
             in_c=False,
+            in_capture=True,
         ),
         # FIT
         p(
@@ -292,6 +297,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_FIT_TARGET",),
             "str",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "FIT",
@@ -302,6 +308,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_FIT_DOF",),
             "str",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "FIT",
@@ -312,6 +319,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_FIT_DOF",),
             "str",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "FIT",
@@ -354,7 +362,17 @@ def _preshot_nodes() -> list[Node]:
         ),
         p("SETTINGS", "IP_MIN", "NUMERIC", "ampere", "Smallest ip for which the current centroid is computed"),
         # Not used by C: needed to build the inputs to rtgsfit() and to start the first iteration.
-        p("COIL", "NAMES", "TEXT", "dimensionless", "PF coil circuit names", ("N_COIL",), "str", in_c=False),
+        p(
+            "COIL",
+            "NAMES",
+            "TEXT",
+            "dimensionless",
+            "PF coil circuit names",
+            ("N_COIL",),
+            "str",
+            in_c=False,
+            in_capture=True,
+        ),
         p(
             "COIL",
             "COIL_SIGNALS",
@@ -364,6 +382,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_COIL_SIGNAL",),
             "str",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "COIL",
@@ -373,8 +392,18 @@ def _preshot_nodes() -> list[Node]:
             "Maps PCS signals to PF coil currents before the fit: coil_current = coil_signal @ MATRIX",
             ("N_COIL_SIGNAL", "N_COIL"),
             in_c=False,
+            in_capture=True,
         ),
-        p("INITIAL", "PSI_NORM", "NUMERIC", "dimensionless", "psi_norm at the first call", ("N_GRID",), in_c=False),
+        p(
+            "INITIAL",
+            "PSI_NORM",
+            "NUMERIC",
+            "dimensionless",
+            "psi_norm at the first call",
+            ("N_GRID",),
+            in_c=False,
+            in_capture=True,
+        ),
         p(
             "INITIAL",
             "MASK",
@@ -384,6 +413,7 @@ def _preshot_nodes() -> list[Node]:
             ("N_GRID",),
             "int32",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "INFO",
@@ -394,8 +424,17 @@ def _preshot_nodes() -> list[Node]:
             (),
             "str",
             in_c=False,
+            in_capture=True,
         ),
-        p("INFO", "MU0", "NUMERIC", "henry / metre", "Permeability used for the current basis", in_c=False),
+        p(
+            "INFO",
+            "MU0",
+            "NUMERIC",
+            "henry / metre",
+            "Permeability used for the current basis",
+            in_c=False,
+            in_capture=True,
+        ),
         p(
             "INFO",
             "PSI_TO_WB",
@@ -403,6 +442,7 @@ def _preshot_nodes() -> list[Node]:
             "dimensionless",
             "Native-to-weber factor; 1 for all new preshots, 2 pi only for legacy analytic Wb/rad archives",
             in_c=False,
+            in_capture=True,
         ),
         p(
             "INFO",
@@ -413,6 +453,7 @@ def _preshot_nodes() -> list[Node]:
             (),
             "str",
             in_c=False,
+            in_capture=True,
         ),
     ]
     return nodes
@@ -685,6 +726,8 @@ RESULTS_NODES: tuple[Node, ...] = tuple(_results_nodes())
 ALL_NODES: tuple[Node, ...] = RESULTS_NODES + PRESHOT_NODES
 NODES_BY_KEY: dict[str, Node] = {node.key: node for node in ALL_NODES}
 C_NODES: tuple[Node, ...] = tuple(node for node in PRESHOT_NODES if node.c_name is not None)
+CAPTURE_NODES: tuple[Node, ...] = tuple(node for node in PRESHOT_NODES if node.capture_name is not None)
+COMPILED_NODES: tuple[Node, ...] = C_NODES + CAPTURE_NODES
 
 
 def preshot_node(group: str, name: str) -> Node:
@@ -759,7 +802,7 @@ def generate_markdown() -> str:
         "| Size | Description |",
         "|---|---|",
         *[f"| `{name}` | {description} |" for name, description in SIZE_DESCRIPTIONS.items()],
-        "| `N_COIL_SIGNAL` | Number of PCS coil signals (Python only) |",
+        "| `N_COIL_SIGNAL` | Number of PCS coil signals, derived from `COIL:COIL_SIGNALS` |",
         "| `N_INTERP` | 4, the points of a bilinear interpolation stencil |",
         "| `N_R_PLUS_2` | N_R + 2 |",
         "| `N_OUTLINE` | Number of points stored for the boundary outline (Python only) |",
@@ -784,7 +827,7 @@ def generate_markdown() -> str:
                     lines += [description + ".", ""]
                 lines += ["| Node | C name | Shape | Type | Unit | Description |", "|---|---|---|---|---|---|"]
             shape = f"`{node.dimensions}`" if node.shape else "scalar"
-            c_name = f"`{node.c_name}`" if node.c_name else ""
+            c_name = f"`{node.c_name or node.capture_name}`" if node.c_name or node.capture_name else ""
             lines.append(
                 f"| `{node.mds_path}` | {c_name} | {shape} | {node.dtype} | {node.unit} | {node.description} |"
             )

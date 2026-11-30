@@ -14,7 +14,7 @@
 
 #include <stdint.h>
 
-/* Smallest workspace dgelss accepts; a larger one lets LAPACK use blocked algorithms. */
+/* Return the smallest workspace dgelss accepts; a larger one lets LAPACK use blocked algorithms. */
 static inline int64_t least_squares_min_work_size(const int32_t n_fit_target,
                                                   const int32_t n_fit_dof)
 {

@@ -233,8 +233,18 @@ int32_t poisson_solve_free_boundary(const struct poisson_operator *op,
     {
         edge_d_psi_dn[i] *= op->edge_inv_mu0_r[i];
     }
-    cblas_dgemv(CblasRowMajor, CblasNoTrans, n_edge, n_edge, 1.0, op->edge_g_edge, n_edge,
-                edge_d_psi_dn, 1, 0.0, edge_psi, 1);
+    cblas_dgemv(CblasRowMajor,
+                CblasNoTrans,
+                n_edge,
+                n_edge,
+                1.0,
+                op->edge_g_edge,
+                n_edge,
+                edge_d_psi_dn,
+                1,
+                0.0,
+                edge_psi,
+                1);
 
     /* 3. Fixed-boundary solve with the free-boundary psi on the edge. */
     err = set_edge(&op->grid, edge_psi, n_edge, rhs_work, n_grid);

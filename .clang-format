@@ -9,7 +9,9 @@ AllowShortLoopsOnASingleLine: false
 AllowShortBlocksOnASingleLine: Never
 AlignAfterOpenBracket: Align
 BinPackParameters: OnePerLine
-BinPackArguments: true
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
 AlignTrailingComments: true
 AlignEscapedNewlines: Right
 AlignConsecutiveMacros: Consecutive

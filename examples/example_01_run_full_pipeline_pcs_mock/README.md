@@ -6,7 +6,8 @@ uses **RTGSFIT 99000230 / PRESHOT10** and recorded inputs from **ST40 pulse 1492
 1. Read the stored preshot; no GSFit preshot build or database write.
 2. Run the Python-free C build from MDSplus and check the compiled preshot checksum.
 3. Read calibrated TEPCS inputs and call the C solver once per sample, buffering every output.
-4. After the loop, write the native NetCDF-4 capture using the shared C writer.
+4. After the loop, write the native NetCDF-4 capture. Step 6 declares the C argument types in
+   `ctypes`, packs the buffered fields and calls `rtgsfit_capture_write()` directly.
 5. Read the capture, compute offline diagnostics, save local NPZ results and check their readback.
 6. Plot the results; optionally write/read back a private MDSplus results run.
 

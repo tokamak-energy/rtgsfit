@@ -127,8 +127,19 @@ uint32_t rtgsfit_get_preshot_checksum(void)
  */
 static void build_fit_matrix(void)
 {
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, N_PLASMA, N_FIT_TARGET, N_GRID, 1.0,
-                workspace.basis, N_GRID, FIT_G_GRID, N_GRID, 0.0, workspace.fit_matrix,
+    cblas_dgemm(CblasRowMajor,
+                CblasNoTrans,
+                CblasTrans,
+                N_PLASMA,
+                N_FIT_TARGET,
+                N_GRID,
+                1.0,
+                workspace.basis,
+                N_GRID,
+                FIT_G_GRID,
+                N_GRID,
+                0.0,
+                workspace.fit_matrix,
                 N_FIT_TARGET);
     for (int32_t i_passive = 0; i_passive < N_PASSIVE; i_passive++)
     {
@@ -153,8 +164,18 @@ static int32_t compute_plasma_current(const double fit_dof[],
     RTGSFIT_CHECK_SIZE(n_j_phi, N_GRID);
     RTGSFIT_CHECK_ARRAY(fit_dof, n_fit_dof);
     RTGSFIT_CHECK_ARRAY(j_phi, n_j_phi);
-    cblas_dgemv(CblasRowMajor, CblasTrans, N_PLASMA, N_GRID, 1.0, workspace.basis, N_GRID, fit_dof,
-                1, 0.0, j_phi, 1);
+    cblas_dgemv(CblasRowMajor,
+                CblasTrans,
+                N_PLASMA,
+                N_GRID,
+                1.0,
+                workspace.basis,
+                N_GRID,
+                fit_dof,
+                1,
+                0.0,
+                j_phi,
+                1);
 
     double j_phi_sum = 0.0;
     double j_phi_r_sum = 0.0;
@@ -192,8 +213,18 @@ static int32_t compute_fit_residual(const double fit_dof[],
     RTGSFIT_CHECK_SIZE(n_constraint_reconstructed, N_CONSTRAINT);
     RTGSFIT_CHECK_ARRAY(fit_dof, n_fit_dof);
     RTGSFIT_CHECK_ARRAY(constraint_reconstructed, n_constraint_reconstructed);
-    cblas_dgemv(CblasRowMajor, CblasTrans, N_FIT_DOF, N_FIT_TARGET, 1.0, workspace.fit_matrix,
-                N_FIT_TARGET, fit_dof, 1, 0.0, workspace.fit_prediction, 1);
+    cblas_dgemv(CblasRowMajor,
+                CblasTrans,
+                N_FIT_DOF,
+                N_FIT_TARGET,
+                1.0,
+                workspace.fit_matrix,
+                N_FIT_TARGET,
+                fit_dof,
+                1,
+                0.0,
+                workspace.fit_prediction,
+                1);
 
     double chi_sq = 0.0;
     for (int32_t i = 0; i < N_CONSTRAINT; i++)
@@ -231,12 +262,32 @@ static int32_t compute_total_psi(const double coil_current[],
     RTGSFIT_CHECK_ARRAY(coil_current, n_coil_current);
     RTGSFIT_CHECK_ARRAY(x_passive, n_x_passive);
     RTGSFIT_CHECK_ARRAY(psi, n_psi);
-    cblas_dgemv(CblasRowMajor, CblasNoTrans, N_GRID, N_COIL, 1.0, GRID_G_COIL, N_COIL, coil_current,
-                1, 0.0, psi, 1);
+    cblas_dgemv(CblasRowMajor,
+                CblasNoTrans,
+                N_GRID,
+                N_COIL,
+                1.0,
+                GRID_G_COIL,
+                N_COIL,
+                coil_current,
+                1,
+                0.0,
+                psi,
+                1);
     if (N_PASSIVE > 0)
     {
-        cblas_dgemv(CblasRowMajor, CblasNoTrans, N_GRID, N_PASSIVE, 1.0, GRID_G_PASSIVE, N_PASSIVE,
-                    x_passive, 1, 0.0, workspace.psi_passive, 1);
+        cblas_dgemv(CblasRowMajor,
+                    CblasNoTrans,
+                    N_GRID,
+                    N_PASSIVE,
+                    1.0,
+                    GRID_G_PASSIVE,
+                    N_PASSIVE,
+                    x_passive,
+                    1,
+                    0.0,
+                    workspace.psi_passive,
+                    1);
         for (int32_t i = 0; i < N_GRID; i++)
         {
             psi[i] += workspace.psi_plasma[i] + workspace.psi_passive[i];
@@ -337,11 +388,22 @@ int32_t rtgsfit(const double mag_signal[],
     *lapack_info = 0;
 
     /* 1. Constraints and fit_target. */
-    status = measurement_processing_prepare(
-        mag_signal, n_mag_signal, coil_current, n_coil_current, CONSTRAINT_REPLACEMENT,
-        N_CONSTRAINT * N_MAG_SIGNAL, CONSTRAINT_G_COIL, N_CONSTRAINT * N_COIL, FIT_WEIGHT,
-        N_FIT_TARGET, constraint_measured, n_constraint_measured, workspace.constraint_coil,
-        N_CONSTRAINT, workspace.fit_target, N_FIT_TARGET);
+    status = measurement_processing_prepare(mag_signal,
+                                            n_mag_signal,
+                                            coil_current,
+                                            n_coil_current,
+                                            CONSTRAINT_REPLACEMENT,
+                                            N_CONSTRAINT * N_MAG_SIGNAL,
+                                            CONSTRAINT_G_COIL,
+                                            N_CONSTRAINT * N_COIL,
+                                            FIT_WEIGHT,
+                                            N_FIT_TARGET,
+                                            constraint_measured,
+                                            n_constraint_measured,
+                                            workspace.constraint_coil,
+                                            N_CONSTRAINT,
+                                            workspace.fit_target,
+                                            N_FIT_TARGET);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -349,8 +411,18 @@ int32_t rtgsfit(const double mag_signal[],
     start_ns = timing_accumulate(RTGSFIT_TIMER_CONSTRAINTS, start_ns);
 
     /* 2. Current basis functions, from the previous psi_norm and mask. */
-    status = current_basis_compute(&grid, psi_norm, N_GRID, mask, N_GRID, GRID_MASK_LIMITER, N_GRID,
-                                   GRID_R_FLAT, N_GRID, GRID_INV_R, N_GRID, workspace.basis,
+    status = current_basis_compute(&grid,
+                                   psi_norm,
+                                   N_GRID,
+                                   mask,
+                                   N_GRID,
+                                   GRID_MASK_LIMITER,
+                                   N_GRID,
+                                   GRID_R_FLAT,
+                                   N_GRID,
+                                   GRID_INV_R,
+                                   N_GRID,
+                                   workspace.basis,
                                    N_PLASMA * N_GRID);
     if (status != RTGSFIT_OK)
     {
@@ -366,10 +438,19 @@ int32_t rtgsfit(const double mag_signal[],
     memcpy(workspace.fit_matrix_lapack, workspace.fit_matrix, sizeof(workspace.fit_matrix));
     memcpy(workspace.fit_target_lapack, workspace.fit_target, sizeof(workspace.fit_target));
     int32_t rank = 0;
-    status = least_squares_solve(
-        N_FIT_TARGET, N_FIT_DOF, workspace.fit_matrix_lapack, N_FIT_DOF * N_FIT_TARGET,
-        workspace.fit_target_lapack, N_FIT_TARGET, workspace.singular_values, N_FIT_DOF,
-        workspace.least_squares_work, LEAST_SQUARES_WORK_SIZE, -1.0, &rank, lapack_info);
+    status = least_squares_solve(N_FIT_TARGET,
+                                 N_FIT_DOF,
+                                 workspace.fit_matrix_lapack,
+                                 N_FIT_DOF * N_FIT_TARGET,
+                                 workspace.fit_target_lapack,
+                                 N_FIT_TARGET,
+                                 workspace.singular_values,
+                                 N_FIT_DOF,
+                                 workspace.least_squares_work,
+                                 LEAST_SQUARES_WORK_SIZE,
+                                 -1.0,
+                                 &rank,
+                                 lapack_info);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -378,7 +459,12 @@ int32_t rtgsfit(const double mag_signal[],
     start_ns = timing_accumulate(RTGSFIT_TIMER_LEAST_SQUARES, start_ns);
 
     /* 5. Plasma current. */
-    status = compute_plasma_current(fit_dof, n_fit_dof, j_phi, n_j_phi, ip, current_centroid_r,
+    status = compute_plasma_current(fit_dof,
+                                    n_fit_dof,
+                                    j_phi,
+                                    n_j_phi,
+                                    ip,
+                                    current_centroid_r,
                                     current_centroid_z);
     if (status != RTGSFIT_OK)
     {
@@ -387,8 +473,12 @@ int32_t rtgsfit(const double mag_signal[],
     start_ns = timing_accumulate(RTGSFIT_TIMER_CURRENT, start_ns);
 
     /* 6. Residual. */
-    status = compute_fit_residual(fit_dof, n_fit_dof, constraint_reconstructed,
-                                  n_constraint_reconstructed, chi_sq_magnetic, chi_sq_total);
+    status = compute_fit_residual(fit_dof,
+                                  n_fit_dof,
+                                  constraint_reconstructed,
+                                  n_constraint_reconstructed,
+                                  chi_sq_magnetic,
+                                  chi_sq_total);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -400,9 +490,13 @@ int32_t rtgsfit(const double mag_signal[],
     {
         workspace.poisson_rhs[i] = -POISSON_RHS_SCALE[i] * j_phi[i];
     }
-    status =
-        poisson_solve_free_boundary(&poisson, workspace.poisson_rhs, N_GRID, workspace.psi_plasma,
-                                    N_GRID, workspace.poisson_work, POISSON_WORK_SIZE);
+    status = poisson_solve_free_boundary(&poisson,
+                                         workspace.poisson_rhs,
+                                         N_GRID,
+                                         workspace.psi_plasma,
+                                         N_GRID,
+                                         workspace.poisson_work,
+                                         POISSON_WORK_SIZE);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -420,9 +514,23 @@ int32_t rtgsfit(const double mag_signal[],
 
     /* 9. Magnetic axis and x-points. */
     int32_t axis_found = 0;
-    status = magnetic_nulls_find(&grid, psi, N_GRID, GRID_MASK_LIMITER, N_GRID, SETTINGS_TOLERANCE,
-                                 &axis_found, axis_r, axis_z, axis_psi, xpt_r, N_XPT_MAX, xpt_z,
-                                 N_XPT_MAX, xpt_psi, N_XPT_MAX, xpt_n);
+    status = magnetic_nulls_find(&grid,
+                                 psi,
+                                 N_GRID,
+                                 GRID_MASK_LIMITER,
+                                 N_GRID,
+                                 SETTINGS_TOLERANCE,
+                                 &axis_found,
+                                 axis_r,
+                                 axis_z,
+                                 axis_psi,
+                                 xpt_r,
+                                 N_XPT_MAX,
+                                 xpt_z,
+                                 N_XPT_MAX,
+                                 xpt_psi,
+                                 N_XPT_MAX,
+                                 xpt_n);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -432,8 +540,17 @@ int32_t rtgsfit(const double mag_signal[],
         status = RTGSFIT_ERR_NO_AXIS;
         goto finish;
     }
-    status = magnetic_nulls_filter_xpts(*axis_r, *axis_z, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX,
-                                        xpt_psi, N_XPT_MAX, xpt_n, workspace.xpt_keep, N_XPT_MAX);
+    status = magnetic_nulls_filter_xpts(*axis_r,
+                                        *axis_z,
+                                        xpt_r,
+                                        N_XPT_MAX,
+                                        xpt_z,
+                                        N_XPT_MAX,
+                                        xpt_psi,
+                                        N_XPT_MAX,
+                                        xpt_n,
+                                        workspace.xpt_keep,
+                                        N_XPT_MAX);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -448,17 +565,36 @@ int32_t rtgsfit(const double mag_signal[],
 
     /* 10. Boundary: limited or diverted. */
     double limiter_psi = 0.0;
-    status = plasma_boundary_limiter_psi(psi, N_GRID, LIMITER_R, N_LIMITER, LIMITER_Z, N_LIMITER,
-                                         LIMITER_GRID_INDEX, N_LIMITER * PLASMA_BOUNDARY_N_INTERP,
-                                         LIMITER_GRID_WEIGHT, N_LIMITER * PLASMA_BOUNDARY_N_INTERP,
-                                         *axis_r, *axis_z, xpt_r, N_XPT_MAX, xpt_z, N_XPT_MAX,
-                                         *xpt_n, &limiter_psi);
+    status = plasma_boundary_limiter_psi(psi,
+                                         N_GRID,
+                                         LIMITER_R,
+                                         N_LIMITER,
+                                         LIMITER_Z,
+                                         N_LIMITER,
+                                         LIMITER_GRID_INDEX,
+                                         N_LIMITER * PLASMA_BOUNDARY_N_INTERP,
+                                         LIMITER_GRID_WEIGHT,
+                                         N_LIMITER * PLASMA_BOUNDARY_N_INTERP,
+                                         *axis_r,
+                                         *axis_z,
+                                         xpt_r,
+                                         N_XPT_MAX,
+                                         xpt_z,
+                                         N_XPT_MAX,
+                                         *xpt_n,
+                                         &limiter_psi);
     if (status != RTGSFIT_OK)
     {
         goto finish;
     }
-    status = plasma_boundary_select(*axis_psi, limiter_psi, xpt_psi, N_XPT_MAX, *xpt_n,
-                                    SETTINGS_XPT_FRACTION, SETTINGS_TOLERANCE, boundary_psi,
+    status = plasma_boundary_select(*axis_psi,
+                                    limiter_psi,
+                                    xpt_psi,
+                                    N_XPT_MAX,
+                                    *xpt_n,
+                                    SETTINGS_XPT_FRACTION,
+                                    SETTINGS_TOLERANCE,
+                                    boundary_psi,
                                     xpt_diverted);
     if (status != RTGSFIT_OK)
     {
@@ -467,9 +603,23 @@ int32_t rtgsfit(const double mag_signal[],
     start_ns = timing_accumulate(RTGSFIT_TIMER_BOUNDARY, start_ns);
 
     /* 11. Plasma core mask. */
-    status = plasma_boundary_flood_fill(
-        &grid, psi, N_GRID, GRID_MASK_LIMITER, N_GRID, *boundary_psi, *axis_r, *axis_z, xpt_r,
-        N_XPT_MAX, xpt_z, N_XPT_MAX, *xpt_n, mask, N_GRID, workspace.flood_fill_queue, N_GRID);
+    status = plasma_boundary_flood_fill(&grid,
+                                        psi,
+                                        N_GRID,
+                                        GRID_MASK_LIMITER,
+                                        N_GRID,
+                                        *boundary_psi,
+                                        *axis_r,
+                                        *axis_z,
+                                        xpt_r,
+                                        N_XPT_MAX,
+                                        xpt_z,
+                                        N_XPT_MAX,
+                                        *xpt_n,
+                                        mask,
+                                        N_GRID,
+                                        workspace.flood_fill_queue,
+                                        N_GRID);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -477,8 +627,16 @@ int32_t rtgsfit(const double mag_signal[],
     start_ns = timing_accumulate(RTGSFIT_TIMER_FLOOD_FILL, start_ns);
 
     /* 12. Normalised flux, the starting point of the next iteration. */
-    status = plasma_boundary_normalise(psi, N_GRID, mask, N_GRID, GRID_MASK_LIMITER, N_GRID,
-                                       *axis_psi, *boundary_psi, psi_norm, N_GRID);
+    status = plasma_boundary_normalise(psi,
+                                       N_GRID,
+                                       mask,
+                                       N_GRID,
+                                       GRID_MASK_LIMITER,
+                                       N_GRID,
+                                       *axis_psi,
+                                       *boundary_psi,
+                                       psi_norm,
+                                       N_GRID);
     timing_accumulate(RTGSFIT_TIMER_NORMALISE, start_ns);
 
 finish:
