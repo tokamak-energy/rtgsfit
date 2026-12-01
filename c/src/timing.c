@@ -1,4 +1,8 @@
-/* Request POSIX.1b declarations for clock_gettime; feature-test macros must precede system headers. */
+/*
+ * We build with -std=c11 (plain ISO C), which hides POSIX functions such as clock_gettime().
+ * This line asks for them back; 199309L is the oldest POSIX version that has clock_gettime().
+ * It must come before every #include, including our own headers, as they include system headers.
+ */
 #define _POSIX_C_SOURCE 199309L
 
 #include "timing.h"

@@ -319,7 +319,7 @@ enum root_group_id
     ROOT_GROUP_PRESHOT,
     ROOT_GROUP_INPUT,
     ROOT_GROUP_OUTPUT,
-    ROOT_GROUP_ID_COUNT,
+    N_ROOT_GROUPS,
 };
 
 struct root_group_info
@@ -340,9 +340,8 @@ enum
     N_COMPILED_NODES = sizeof(compiled_nodes) / sizeof(compiled_nodes[0]),
     N_CAPTURE_METADATA_NODES = 14,
     N_PRESHOT_NODES = sizeof(preshot_node_order) / sizeof(preshot_node_order[0]),
-    N_ROOT_GROUPS = sizeof(root_group_info) / sizeof(root_group_info[0]),
 };
-_Static_assert(N_ROOT_GROUPS == ROOT_GROUP_ID_COUNT,
+_Static_assert(sizeof(root_group_info) / sizeof(root_group_info[0]) == N_ROOT_GROUPS,
                "capture root-group IDs must cover the root-group table");
 _Static_assert(N_PRESHOT_NODES + RTGSFIT_SIZE_COUNT == 61,
                "capture preshot order must cover the complete data dictionary");

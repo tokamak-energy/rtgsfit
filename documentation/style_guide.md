@@ -80,8 +80,10 @@ length. Explain storage order once in the dictionary, not on every node.
 
 ## 2. C
 
-**Standard.** C11, compiled with
-`-Wall -Wextra -Wpedantic -Wshadow -Wvla -Wstrict-prototypes -Warray-bounds` and no warnings.
+**Standard.** Strict ISO C11 (`-std=c11`, not `gnu11`), compiled with
+`-Wall -Wextra -Wpedantic -Wshadow -Wvla -Wstrict-prototypes -Warray-bounds` and no warnings. A file
+that needs a POSIX function defines `_POSIX_C_SOURCE` before its first `#include`, with a comment
+saying why, as `timing.c` does.
 
 **Formatting** is `.clang-format`: Allman braces (opening braces on their own lines), 4-space
 indent, 100 columns, braces on every `if`/`for`/`while`. Keep calls and function signatures on one

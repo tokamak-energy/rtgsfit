@@ -601,8 +601,13 @@ The C-generator test uses private pulse 52000230 `TEST04`. No test or tutorial w
 99000230 pulse. Publishing a campaign preshot there is a separate deployment action, never a test or
 tutorial side effect.
 
-The code is C11 and requires `double` to have the binary64 format used by the C API and LAPACK; the
-public `rtgsfit.h` checks its size, radix, precision and exponent range at compile time. It compiles
+The code is strict ISO C11 (`-std=c11`; v1 used `-std=gnu11`) and requires `double` to have the
+binary64 format used by the C API and LAPACK; the public `rtgsfit.h` checks its size, radix,
+precision and exponent range at compile time. In ISO mode GCC doesn't turn `a*b + c` into a single
+fused multiply-add instruction, so `-march=native` doesn't change the rounding in RT-GSFit's own
+code (OpenBLAS has its own kernels). ISO mode also hides POSIX functions, so the two files that use
+them request them with `_POSIX_C_SOURCE`: `timing.c` (`clock_gettime`) and `capture.c` (`open`).
+The sources therefore compile unchanged with `-std=c99`, `-std=c11` or `-std=gnu11`. It compiles
 without warnings with
 `-Wall -Wextra -Wpedantic -Wshadow -Wvla -Wstrict-prototypes`. `-Wvla` guarantees that no
 variable-length arrays are used.
