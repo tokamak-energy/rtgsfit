@@ -20,9 +20,9 @@ dependencies = [
 [project.optional-dependencies]
 # Full ST40 access includes internal packages from TE's GitLab.
 # GSFit's ST40 reader, used to build the ST40 preshot, needs its with_st40_mdsplus extra.
-te = ["gsfit[with_st40_mdsplus]", "mdsthin", "standard_utility"]
+te = ["gsfit[with_st40_mdsplus]", "mdsthin", "standard_utility", "shapely>=2"]
 # FreeGSNKE synthetic data. GSFit computes the preshot (Green's functions) for the FreeGSNKE machine.
-freegsnke = ["gsfit", "freegsnke"]
+freegsnke = ["gsfit", "freegsnke", "shapely>=2"]
 # The offline reader/writer tests use mdsthin's exceptions with fake connections.
 dev = ["pytest>=8", "ruff>=0.5", "clang-format==21.1.8", "matplotlib", "mdsthin"]
 

@@ -45,9 +45,9 @@ by about 3e-16 of their size and the checksum changes.
 ## Requirements
 
 - TE network access to `RTGSFIT` and the ST40 machine description on `smaug`.
-- The RT-GSFit Python package with its TE extras, which include
-  [GSFit](https://github.com/tokamak-energy/gsfit) and `mdsthin`, plus `shapely`, Matplotlib and Jupyter.
-  From the repository root: `uv pip install -e ".[dev,te]" shapely jupyter`.
+- The RT-GSFit `te` extra provides [GSFit](https://github.com/tokamak-energy/gsfit), `mdsthin` and
+  Shapely 2 or newer. The notebook also needs Matplotlib (from `dev`) and Jupyter.
+  From the repository root: `uv pip install -e ".[dev,te]" jupyter`.
 - A C11 compiler, GNU make, `cmp` (diffutils), OpenBLAS with CBLAS/LAPACKE, NetCDF-C, and the MDSplus
   C development/runtime libraries.
 - Only for the optional MDSplus write: `standard_utility`, database write access and its matching
