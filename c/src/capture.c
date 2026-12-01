@@ -1,4 +1,8 @@
-/* Select POSIX.1-2008 interfaces; feature-test macros must precede system headers. */
+/*
+ * We build with -std=c11 (plain ISO C), but this file also uses POSIX functions: open(), close(),
+ * getpid() and unlink(). POSIX asks programs to request them with this line (glibc declares them
+ * anyway). It must come before every #include, as our own headers include system headers.
+ */
 #define _POSIX_C_SOURCE 200809L
 
 #include "capture.h"

@@ -605,8 +605,9 @@ The code is strict ISO C11 (`-std=c11`; v1 used `-std=gnu11`) and requires `doub
 binary64 format used by the C API and LAPACK; the public `rtgsfit.h` checks its size, radix,
 precision and exponent range at compile time. In ISO mode GCC doesn't turn `a*b + c` into a single
 fused multiply-add instruction, so `-march=native` doesn't change the rounding in RT-GSFit's own
-code (OpenBLAS has its own kernels). ISO mode also hides POSIX functions, so the two files that use
-them request them with `_POSIX_C_SOURCE`: `timing.c` (`clock_gettime`) and `capture.c` (`open`).
+code (OpenBLAS has its own kernels). ISO mode also hides POSIX additions to standard headers, such
+as `clock_gettime()` in `<time.h>`, so the two files that use POSIX functions request them with
+`_POSIX_C_SOURCE`: `timing.c` and `capture.c` (`open()`, `getpid()`, `unlink()`).
 The sources therefore compile unchanged with `-std=c99`, `-std=c11` or `-std=gnu11`. It compiles
 without warnings with
 `-Wall -Wextra -Wpedantic -Wshadow -Wvla -Wstrict-prototypes`. `-Wvla` guarantees that no
