@@ -1289,8 +1289,12 @@ and can't detect this, but `rtgsfit post-process` rejects a capture whose `coil_
 * The status is returned rather than written to `lcfs_err_code`, and includes
   `ARGUMENT_SIZE` and `LAPACK`. On failure, `psi_norm` and `mask` are unchanged (as in v1);
   `boundary_psi` is still reported if it was found.
-* v1's PSU2COIL correction of the PCS's PSU signals is dropped: `st40_tepcs` uses the PSU signals
-  the PCS sees, and `st40_magrun16` reads the PSU2COIL coil currents that GSFit fits (section 7.3).
+* `st40_tepcs` does not use PSU2COIL in either v1 or v2. It reads the TEPCS signals using the PSS
+  calibration, as the PCS does. The lower Ip seen in the v2 replay of pulse 14925 was caused by the
+  preshot, not a change to the algorithm or PSU-current correction: the old v1 PCS configuration uses
+  `RUN10`, whose `I_ROG_INIVC000` Greens are 2–3% smaller than the newer `RUN19` (v1 schema), which
+  matches v2's `PRESHOT10`. Prefer `RUN19`/`PRESHOT10` for current-era PCS work; `st40_magrun16` uses
+  PSU2COIL coil currents as described in section 7.3.
 * The boundary outline and shape are computed in Python after the replay.
 * The analytic test uses exact sensor positions (v1 rounded them to 6 decimals).
 
