@@ -50,8 +50,8 @@ See the [flux conventions](documentation/manual.md#2-conventions).
 * [Style guide](documentation/style_guide.md): naming and coding rules for C and Python.
 * [Source and variable reference](documentation/code_reference.md): what each module does and what
   the working variables mean, including the `local` NPZ readers/writers.
-* [Negative-current assessment](documentation/negative_current.md): proposed work and acceptance
-  tests; negative-current topology support is not implemented yet.
+* [Negative current](documentation/negative_current.md): how either sign of plasma current is
+  handled, and the policy near zero current.
 * [Examples](examples/): Jupyter notebooks that run RT-GSFit step by step.
   [Example 01](examples/example_01_run_full_pipeline_pcs_mock/README.md) mocks the PCS pipeline:
   read PRESHOT13, build C, replay recorded inputs, write/read a NetCDF capture, post-process and

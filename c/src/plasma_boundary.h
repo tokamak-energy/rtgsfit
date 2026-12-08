@@ -1,6 +1,7 @@
 /*
  * Plasma boundary: the limiter psi, the choice between a limited and a diverted boundary, the
- * plasma core mask, and the normalised flux.
+ * plasma core mask, and the normalised flux. psi is largest on the magnetic axis; for negative
+ * plasma current, `rtgsfit()` passes -psi.
  */
 #ifndef RTGSFIT_PLASMA_BOUNDARY_H
 #define RTGSFIT_PLASMA_BOUNDARY_H

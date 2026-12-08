@@ -77,14 +77,15 @@ def boundary_shape(
     if not np.any(mask) or not all(np.all(np.isfinite(value)) for value in values) or axis_psi == boundary_psi:
         return BoundaryShape.empty(n_outline)
 
-    # Outside the grown mask, put psi well on the outside of boundary_psi, so that only the plasma
+    # Trace the oriented flux, largest on the axis, so that the outline runs the same way for either sign of
+    # plasma current. Outside the grown mask, put it well below the boundary, so that only the plasma
     # boundary is traced and not open flux surfaces or private-flux regions.
     inside = binary_dilation(mask.astype(bool), iterations=MASK_DILATION)
-    outward = np.sign(boundary_psi - axis_psi)
-    far_outside = boundary_psi + outward * (np.ptp(psi) + 1.0)
-    field = np.where(inside, psi, far_outside)
+    orientation = np.sign(axis_psi - boundary_psi)
+    level = orientation * boundary_psi
+    field = np.where(inside, orientation * psi, level - (np.ptp(psi) + 1.0))
 
-    lines = contourpy.contour_generator(x=r, y=z, z=field).lines(boundary_psi)
+    lines = contourpy.contour_generator(x=r, y=z, z=field).lines(level)
     closed = [line for line in lines if len(line) > 3 and np.allclose(line[0], line[-1])]
     around_axis = [line for line in closed if polygon_contains(line[:, 0], line[:, 1], axis_r, axis_z)]
     candidates = around_axis or closed

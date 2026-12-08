@@ -55,18 +55,20 @@ def limiter(points: np.ndarray) -> Limiter:
     return Limiter(points[:, 0], points[:, 1], index, weight)
 
 
-def diverted(vessel: np.ndarray) -> Separatrix:
-    """The x-points are given off their true positions, as from the grid search of `rtgsfit()`."""
+def diverted(vessel: np.ndarray, sign: float = 1.0) -> Separatrix:
+    """The x-points are given off their true positions, as from the grid search of `rtgsfit()`.
+    `sign` = -1 gives the flux of a negative plasma current."""
     z_lower, z_axis, z_upper = critical_z()
     rr, zz = np.meshgrid(R, Z)
     return separatrix(
         R,
         Z,
-        flux(rr, zz),
+        sign * flux(rr, zz),
         limiter(np.vstack((vessel, TILE))),
         axis_r=R0,
         axis_z=z_axis,
-        axis_psi=float(flux(R0, z_axis)),
+        axis_psi=sign * float(flux(R0, z_axis)),
+        boundary_psi=sign * float(flux(R0, z_lower)),
         xpt_r=np.array([R0 + 0.004, R0 - 0.004, np.nan]),
         xpt_z=np.array([z_lower - 0.004, z_upper + 0.004, np.nan]),
         xpt_n=2,
@@ -81,9 +83,10 @@ def legs(result: Separatrix) -> dict[str, Leg]:
     }
 
 
-def test_diverted_branches_follow_the_flux_surfaces_to_the_vessel() -> None:
+@pytest.mark.parametrize("sign", [1.0, -1.0], ids=["positive-ip", "negative-ip"])
+def test_diverted_branches_follow_the_flux_surfaces_to_the_vessel(sign: float) -> None:
     z_lower, _, z_upper = critical_z()
-    result = diverted(rectangle(*VESSEL))
+    result = diverted(rectangle(*VESSEL), sign)
     assert (result.bounding_r, result.bounding_z) == pytest.approx((R0, z_lower), abs=ATOL_XPT)
 
     r_min, r_max, z_min, z_max = VESSEL
@@ -122,19 +125,22 @@ def test_branches_without_a_strike_point(vessel: np.ndarray, traced: bool) -> No
         assert np.isnan([leg.strike_r, leg.strike_z]).all(), name
 
 
-def test_limited_slice_is_bounded_by_the_limiter_point_with_the_largest_flux() -> None:
-    """The isolated tile is not part of the vessel, but it can still be the limiter point."""
+@pytest.mark.parametrize("sign", [1.0, -1.0], ids=["positive-ip", "negative-ip"])
+def test_limited_slice_is_bounded_by_the_limiter_point_with_the_largest_flux(sign: float) -> None:
+    """The isolated tile is not part of the vessel, but it can still be the limiter point. With negative
+    plasma current (`sign` = -1) psi is smallest on the axis, and the limiter point has the smallest psi."""
     vessel = rectangle(*VESSEL)
     tiles = limiter(np.vstack((vessel, TILE)))
     rr, zz = np.meshgrid(R, Z)
     result = separatrix(
         R,
         Z,
-        -((rr - R0) ** 2) - zz**2,
+        sign * (-((rr - R0) ** 2) - zz**2),
         tiles,
         axis_r=R0,
         axis_z=0.0,
         axis_psi=0.0,
+        boundary_psi=sign * -((TILE[0] - R0) ** 2),
         xpt_r=np.full(2, np.nan),
         xpt_z=np.full(2, np.nan),
         xpt_n=0,

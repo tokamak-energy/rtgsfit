@@ -32,7 +32,7 @@ enum rtgsfit_status
     RTGSFIT_ERR_TOO_MANY_XPTS = 4,        /* N_XPT_MAX x-points were found before the scan ended */
     RTGSFIT_ERR_TOO_MANY_OPTS = 8,        /* reserved, kept for compatibility with v1 */
     RTGSFIT_ERR_AXIS_OUTSIDE_CORE = 16,   /* the grid point nearest the axis is not in the core */
-    RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS = 32, /* boundary_psi > axis_psi */
+    RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS = 32, /* boundary_psi is beyond axis_psi in oriented flux */
     RTGSFIT_ERR_ARGUMENT_SIZE = 64,       /* an array length does not match the preshot */
     RTGSFIT_ERR_LAPACK = 128,             /* LAPACK dgelss returned a non-zero `info` */
     RTGSFIT_ERR_FIT_INVALID_ARGUMENT = 256,  /* LAPACK rejected an argument (info < 0) */
@@ -56,6 +56,11 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES:
  *                             COIL:SIGNAL2COIL @ coil_signal
  *
+ * Either sign of plasma current is supported. The axis, x-point, boundary and core searches work
+ * on the oriented flux orientation * psi, which is largest on the magnetic axis: orientation is -1
+ * when ip < -SETTINGS:IP_MIN and +1 otherwise. No step is skipped because the current is small,
+ * which keeps the run time steady. All flux outputs are physical (not oriented) flux.
+ *
  * Inputs and outputs (the result of one iteration is the starting guess of the next):
  *   psi_norm                  normalised poloidal flux on the grid: 0 on the axis, 1 on the boundary
  *   mask                      1 inside the plasma core, 0 elsewhere
@@ -66,15 +71,15 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  *   fit_dof                   fitted DOF values, not weighted: plasma first, then passive
  *   constraint_reconstructed  unweighted constraints predicted by the fitted equilibrium
  *   xpt_r, xpt_z, xpt_psi     output arrays with capacity N_XPT_MAX; all lengths must match
- *   xpt_r                     R coordinates [m], sorted by descending psi
- *   xpt_z                     Z coordinates [m], sorted by descending psi
- *   xpt_psi                   x-point flux [same units as psi], sorted by descending psi
+ *   xpt_r                     R coordinates [m], sorted by descending oriented psi
+ *   xpt_z                     Z coordinates [m], sorted by descending oriented psi
+ *   xpt_psi                   x-point flux [same units as psi], sorted by descending oriented psi
  *   xpt_n                     number of valid entries in those arrays; 0 through N_XPT_MAX
  *   xpt_diverted              1 if an x-point sets the boundary, 0 if the plasma is limited
  *   ip                        plasma current [A]
  *   axis_psi, axis_r, axis_z  magnetic axis [psi units, m, m]
  *   boundary_psi              psi on the plasma boundary [psi units]
- *   current_centroid_r, current_centroid_z   current centroid [m]
+ *   current_centroid_r, current_centroid_z   current centroid [m]; 0 when |ip| <= SETTINGS:IP_MIN
  *   chi_sq_magnetic           weighted squared residual over the constraint rows of fit_target
  *   chi_sq_total              weighted squared residual over every row of fit_target
  *   lapack_info               `info` returned by LAPACK dgelss

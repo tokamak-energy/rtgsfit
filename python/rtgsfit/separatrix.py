@@ -125,10 +125,12 @@ def limiter_contact(
     axis_z: float,
     xpt_r: FloatArray,
     xpt_z: FloatArray,
+    orientation: float = 1.0,
 ) -> tuple[float, float]:
-    """The limiter point with the largest psi on the core side of every x-point, as in
-    `plasma_boundary_limiter_psi()`; native psi is largest on the magnetic axis."""
-    psi_limiter = np.sum(np.ravel(psi)[limiter.grid_index] * limiter.grid_weight, axis=1)
+    """The limiter point with the largest oriented psi, `orientation * psi`, on the core side of every x-point,
+    as in `plasma_boundary_limiter_psi()`; oriented psi is largest on the magnetic axis, so `orientation` is
+    -1 for negative plasma current."""
+    psi_limiter = orientation * np.sum(np.ravel(psi)[limiter.grid_index] * limiter.grid_weight, axis=1)
     xpt_r, xpt_z = np.asarray(xpt_r), np.asarray(xpt_z)
     dot = (limiter.r[:, None] - xpt_r) * (axis_r - xpt_r) + (limiter.z[:, None] - xpt_z) * (axis_z - xpt_z)
     core_side = np.all(dot >= 0.0, axis=1)
@@ -294,6 +296,7 @@ def separatrix(
     axis_r: float,
     axis_z: float,
     axis_psi: float,
+    boundary_psi: float,
     xpt_r: FloatArray,
     xpt_z: FloatArray,
     xpt_n: int,
@@ -301,16 +304,22 @@ def separatrix(
 ) -> Separatrix:
     """The bounding point and separatrix branches of one successful time slice; `psi` is native [N_Z, N_R].
 
-    `xpt_r`, `xpt_z` are the x-points of `rtgsfit()`, sorted with the innermost in flux first.
+    `xpt_r`, `xpt_z` are the x-points of `rtgsfit()`, sorted with the innermost in flux first. Either sign
+    of plasma current works: the flux orientation is the sign of `axis_psi - boundary_psi`.
     """
     n_leg = leg_size(len(r), len(z))
     result = Separatrix.empty(n_leg)
     xpts = np.column_stack((xpt_r[:xpt_n], xpt_z[:xpt_n])).astype(np.float64)
     axis = np.array([axis_r, axis_z], dtype=np.float64)
-    if not (np.all(np.isfinite(psi)) and np.all(np.isfinite(xpts)) and np.all(np.isfinite([*axis, axis_psi]))):
+    if not (
+        np.all(np.isfinite(psi)) and np.all(np.isfinite(xpts)) and np.all(np.isfinite([*axis, axis_psi, boundary_psi]))
+    ):
         return result
     if not xpt_diverted or xpt_n == 0:
-        result.bounding_r, result.bounding_z = limiter_contact(psi, limiter, axis_r, axis_z, xpts[:, 0], xpts[:, 1])
+        orientation = -1.0 if axis_psi < boundary_psi else 1.0
+        result.bounding_r, result.bounding_z = limiter_contact(
+            psi, limiter, axis_r, axis_z, xpts[:, 0], xpts[:, 1], orientation
+        )
         return result
 
     flux = _Flux(np.asarray(r, dtype=np.float64), np.asarray(z, dtype=np.float64), psi)

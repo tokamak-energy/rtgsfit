@@ -235,6 +235,63 @@ def test_zero_current_matches_v1(analytic_preshot: Preshot) -> None:
     _assert_matches_v1(_v1_results(analytic_preshot, 0.0), "zero")
 
 
+NEGATED_KEYS = (
+    "GLOBAL.IP",
+    "GLOBAL.PSI_MAG_AXIS",
+    "BOUNDARY.PSI",
+    "XPT.ALL.PSI",
+    "PROFILES_2D.R_Z.PSI",
+    "PROFILES_2D.R_Z.B_FIELD_R",
+    "PROFILES_2D.R_Z.B_FIELD_Z",
+    "PROFILES_2D.R_Z.J_PHI",
+    "FIT.DOF_VALUES",
+    "FIT.PREDICTION",
+)
+UNCHANGED_KEYS = (
+    "GLOBAL.STATUS",
+    "GLOBAL.MAG_AXIS.R",
+    "GLOBAL.MAG_AXIS.Z",
+    "GLOBAL.CURRENT_CENT.R",
+    "GLOBAL.CURRENT_CENT.Z",
+    "GLOBAL.XPT_DIVERTED",
+    "XPT.ALL.N",
+    "XPT.ALL.R",
+    "XPT.ALL.Z",
+    "PROFILES_2D.R_Z.PSI_NORM",
+    "PROFILES_2D.R_Z.MASK",
+    "BOUNDARY.OUTLINE.N",
+    "BOUNDARY.OUTLINE.R",
+    "BOUNDARY.OUTLINE.Z",
+    "BOUNDARY.BOUNDING.R",
+    "BOUNDARY.BOUNDING.Z",
+    "BOUNDARY.MINOR_RADIUS",
+    "BOUNDARY.ELONGATION",
+    "CONSTRAINTS.CHI_SQ_MAG",
+    "CONSTRAINTS.CHI_SQ_TOTAL",
+    "FIT.LAPACK_INFO",
+)
+
+
+def test_negative_current_is_the_exact_mirror(analytic_results: Results, analytic_preshot: Preshot) -> None:
+    """Negating every measurement and coil current negates the current and the flux, and nothing else.
+
+    The sign is reversed at every call, starting negative: `psi_norm` and `mask`, carried from one call to the
+    next, do not depend on the sign. rtgsfit() is linear up to the axis and boundary search, which then works on
+    -psi; negation is exact in floating point, so each slice is a bit-for-bit mirror of the positive replay.
+    """
+    settings = load_settings("analytic")
+    signals = read_signals(settings, analytic_preshot)
+    sign = np.where(np.arange(len(signals.time)) % 2 == 0, -1.0, 1.0)
+    mirrored = Signals(signals.time, sign[:, None] * signals.mag_signal, sign[:, None] * signals.coil_signal)
+    results = replay(settings, preshot=analytic_preshot, signals=mirrored, verbose=False)
+    assert_array_equal(np.sign(results["GLOBAL.IP"]), sign)
+    for key in NEGATED_KEYS:
+        expected = analytic_results[key]
+        assert_array_equal(results[key], sign.reshape(-1, *[1] * (expected.ndim - 1)) * expected, err_msg=key)
+    for key in UNCHANGED_KEYS:
+        assert_array_equal(results[key], analytic_results[key], err_msg=key)
+
+
 def test_wrong_input_shape_is_rejected(analytic_preshot: Preshot) -> None:
     """A 2D array with the right length but no data must not reach C, which trusts the lengths."""
     rtgsfit = Rtgsfit.build(analytic_preshot)

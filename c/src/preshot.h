@@ -84,7 +84,8 @@ extern const double FIT_G_PASSIVE[N_FIT_TARGET * PRESHOT_AT_LEAST_ONE(N_PASSIVE)
 /* SETTINGS: scalar algorithm settings */
 extern const double SETTINGS_XPT_FRACTION;
 extern const double SETTINGS_TOLERANCE;
-extern const double SETTINGS_IP_MIN; /* [A] smallest ip with a current centroid */
+/* [A] smallest |ip| with a current centroid; ip < -IP_MIN reverses the flux orientation */
+extern const double SETTINGS_IP_MIN;
 
 _Static_assert(N_GRID == N_R * N_Z, "N_GRID must equal N_R * N_Z");
 _Static_assert(N_EDGE == 2 * N_R + 2 * N_Z - 4, "N_EDGE must equal 2 N_R + 2 N_Z - 4");

@@ -54,6 +54,7 @@ static struct
     double poisson_rhs[N_GRID];
     double psi_plasma[N_GRID];
     double psi_passive[N_GRID];
+    double psi_oriented[N_GRID]; /* orientation * psi, largest on the magnetic axis */
     double poisson_work[POISSON_WORK_SIZE];
     int32_t xpt_keep[N_XPT_MAX];
     int32_t flood_fill_queue[N_GRID];
@@ -188,7 +189,7 @@ static int32_t compute_plasma_current(const double fit_dof[],
     }
     *ip = j_phi_sum * GRID_D_R * GRID_D_Z;
     /* The centroid is meaningless when there is (almost) no plasma current. */
-    if (*ip > SETTINGS_IP_MIN)
+    if (fabs(*ip) > SETTINGS_IP_MIN)
     {
         *current_centroid_r = j_phi_r_sum / j_phi_sum;
         *current_centroid_z = j_phi_z_sum / j_phi_sum;
@@ -374,6 +375,8 @@ int32_t rtgsfit(const double constraint_measured[],
     const struct rtgsfit_grid grid = preshot_grid();
     const struct poisson_operator poisson = preshot_poisson_operator();
     int32_t status = RTGSFIT_OK;
+    /* -1 for negative plasma current: steps 9 to 12 then work on -psi (see rtgsfit.h). */
+    double orientation = 1.0;
 
     *xpt_n = 0;
     *xpt_diverted = 0;
@@ -504,10 +507,19 @@ int32_t rtgsfit(const double constraint_measured[],
     }
     start_ns = timing_accumulate(RTGSFIT_TIMER_EXTERNAL_PSI, start_ns);
 
-    /* 9. Magnetic axis and x-points. */
+    /*
+     * 9. Magnetic axis and x-points. Steps 9 to 12 assume that psi is largest on the axis, as it
+     *    is for positive current (Delta* psi = -mu0 R j_phi), so they use the oriented flux. Near
+     *    zero current the orientation stays +1; no step is skipped, which keeps the run time steady.
+     */
+    orientation = (*ip < -SETTINGS_IP_MIN) ? -1.0 : 1.0;
+    for (int32_t i = 0; i < N_GRID; i++)
+    {
+        workspace.psi_oriented[i] = orientation * psi[i];
+    }
     int32_t axis_found = 0;
     status = magnetic_nulls_find(&grid,
-                                 psi,
+                                 workspace.psi_oriented,
                                  N_GRID,
                                  GRID_MASK_LIMITER,
                                  N_GRID,
@@ -557,7 +569,7 @@ int32_t rtgsfit(const double constraint_measured[],
 
     /* 10. Boundary: limited or diverted. */
     double limiter_psi = 0.0;
-    status = plasma_boundary_limiter_psi(psi,
+    status = plasma_boundary_limiter_psi(workspace.psi_oriented,
                                          N_GRID,
                                          LIMITER_R,
                                          N_LIMITER,
@@ -596,7 +608,7 @@ int32_t rtgsfit(const double constraint_measured[],
 
     /* 11. Plasma core mask. */
     status = plasma_boundary_flood_fill(&grid,
-                                        psi,
+                                        workspace.psi_oriented,
                                         N_GRID,
                                         GRID_MASK_LIMITER,
                                         N_GRID,
@@ -619,7 +631,7 @@ int32_t rtgsfit(const double constraint_measured[],
     start_ns = timing_accumulate(RTGSFIT_TIMER_FLOOD_FILL, start_ns);
 
     /* 12. Normalised flux, the starting point of the next iteration. */
-    status = plasma_boundary_normalise(psi,
+    status = plasma_boundary_normalise(workspace.psi_oriented,
                                        N_GRID,
                                        mask,
                                        N_GRID,
@@ -632,6 +644,13 @@ int32_t rtgsfit(const double constraint_measured[],
     timing_accumulate(RTGSFIT_TIMER_NORMALISE, start_ns);
 
 finish:
+    /* Back from oriented to physical flux. */
+    *axis_psi *= orientation;
+    *boundary_psi *= orientation;
+    for (int32_t i = 0; i < *xpt_n; i++)
+    {
+        xpt_psi[i] *= orientation;
+    }
     timing_accumulate(RTGSFIT_TIMER_TOTAL, start_total_ns);
     return status;
 }

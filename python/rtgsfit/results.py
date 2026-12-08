@@ -133,8 +133,8 @@ def collect_results(
     )
     separatrices = [
         separatrix(r, z, item.psi.reshape(n_z, n_r), limiter, axis_r=item.axis_r, axis_z=item.axis_z,
-                   axis_psi=item.axis_psi, xpt_r=item.xpt_r, xpt_z=item.xpt_z, xpt_n=item.xpt_n,
-                   xpt_diverted=item.xpt_diverted)
+                   axis_psi=item.axis_psi, boundary_psi=item.boundary_psi, xpt_r=item.xpt_r, xpt_z=item.xpt_z,
+                   xpt_n=item.xpt_n, xpt_diverted=item.xpt_diverted)
         if item.status == 0 else Separatrix.empty(leg_size(n_r, n_z))
         for item in slices
     ]  # fmt: skip

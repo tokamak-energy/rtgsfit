@@ -360,7 +360,13 @@ def _preshot_nodes() -> list[Node]:
             "dimensionless",
             "Tolerance of the null finder and of boundary_psi == axis_psi",
         ),
-        p("SETTINGS", "IP_MIN", "NUMERIC", "ampere", "Smallest ip for which the current centroid is computed"),
+        p(
+            "SETTINGS",
+            "IP_MIN",
+            "NUMERIC",
+            "ampere",
+            "Smallest |ip| with a current centroid; flux orientation is reversed when ip < -IP_MIN",
+        ),
         # Not used by C: needed to build the inputs to rtgsfit() and to start the first iteration.
         p(
             "COIL",

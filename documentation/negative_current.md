@@ -1,59 +1,85 @@
-# Negative plasma current: assessment only
+# Negative plasma current
 
-**No runtime polarity support is changed by this assessment.** The current reconstruction assumes
-the existing positive-current, high-flux magnetic axis. Reversing current requires more than
-negating the final result. Coordinate conventions remain COCOS 13; current polarity must not be
-confused with changing coordinate convention.
+`rtgsfit()` reconstructs equilibria with either sign of plasma current. The coordinate convention
+is still COCOS 13: a negative current is a reversed current, not a different coordinate system.
 
-## Linear parts
+## How it works
 
-Green-function superposition, the sensor replacement (applied by the caller before `rtgsfit()`), the
-least-squares solve and the Poisson operator are linear. Signed coil/passive/plasma currents can pass through these stages without
-reversing R or Z coordinates. The fitted coefficients themselves may have either sign.
-Regularisation penalties are quadratic and do not require a new sign.
+Most of `rtgsfit()` is linear in the currents: the Green's-function sums, the least-squares fit, the
+Poisson solve and the total flux (manual sections 4.3 to 4.6). Signed coil, passive and plasma
+currents pass through them unchanged, and the fitted DOF values take either sign.
 
-The nonlinear axis, boundary and core decisions do assume a polarity:
+The axis, x-point, boundary and core searches (sections 4.7 to 4.9) are not linear. They assume that
+`psi` is largest on the magnetic axis, which is true for positive current, because
+`Δ* psi = -2 pi mu0 R j_phi`. For negative current `psi` is smallest on the axis. Rather than
+changing every comparison, `rtgsfit()` gives those steps the oriented flux:
 
-| Stage | Present assumption | Required investigation/change |
+    orientation  = -1 if ip < -SETTINGS:IP_MIN, else +1
+    psi_oriented = orientation psi
+
+| Step | Why the oriented flux is enough |
+|---|---|
+| Magnetic axis and x-points | Negating `psi` leaves the null positions and the sign of the Hessian determinant (o-point or x-point) unchanged; the axis is the largest `psi_oriented` |
+| X-point order and filter | Sorted by descending `psi_oriented`; the core-side test is purely geometric |
+| Limiter `psi` and boundary choice | Largest `psi_oriented` on the core side, as for positive current |
+| Core flood fill | `psi_oriented > boundary_psi_oriented` |
+| Normalised flux | `(psi - axis_psi) / (boundary_psi - axis_psi)` is the same for `psi` and `-psi` |
+| Current centroid | Computed when `|ip| > SETTINGS:IP_MIN`; the ratio `sum(j_phi R) / sum(j_phi)` is sign-neutral |
+
+The physical flux is never overwritten. `psi` is returned as computed, and `axis_psi`,
+`boundary_psi` and `xpt_psi` are multiplied by `orientation` again before `rtgsfit()` returns, on the
+error paths too. `xpt_*` are sorted by descending oriented flux, so the innermost x-point is still
+first. `RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS` means that the boundary is beyond the axis in oriented
+flux: `boundary_psi > axis_psi` for positive current, `<` for negative current.
+
+`psi_norm` and `mask`, which carry the Picard state from one call to the next, do not depend on the
+sign. The current can therefore reverse between calls and the next call starts from the same state.
+
+The Python post-processing is sign-neutral too. `boundary_shape()` traces the oriented flux, so the
+outline runs the same way for either sign. `separatrix()` takes the orientation from
+`sign(axis_psi - boundary_psi)`.
+
+Positive-current results are bit-for-bit unchanged: multiplying by +1 is exact.
+
+## Near zero current
+
+`rtgsfit()` never returns early because the current is small. Every step runs at every call, so
+the run time does not depend on the plasma current; the PCS needs a steady cycle time.
+
+The orientation is +1 unless the current is clearly negative, `ip < -SETTINGS:IP_MIN`. When
+`|ip| <= SETTINGS:IP_MIN` the fit is dominated by noise and the sign of the current is not
+trustworthy. The results there should not be used for control, whatever the orientation:
+
+* At exactly zero plasma current there is usually no o-point, and the status is `NO_AXIS`
+  (`test_zero_current_fails_cleanly`).
+* For `-IP_MIN <= ip < 0`, the search looks for a maximum where the plasma makes a minimum. It
+  usually finds no axis (`NO_AXIS`, and `psi_norm` and `mask` are kept from the last good call),
+  but it can report an o-point of the vacuum field instead.
+
+Other choices are possible, and can be changed without touching the linear parts:
+
+| Policy | For | Against |
 |---|---|---|
-| Magnetic axis | Choose the o-point with largest psi | Distinguish the plasma axis from other extrema; choose the appropriate maximum or minimum |
-| X-point order | Descending psi | Order by an explicitly defined outward flux coordinate, not always raw descending psi |
-| Limiter candidate | Largest visible limiter psi | Use the physically appropriate candidate in the same signed coordinate |
-| Boundary selection | Axis psi exceeds boundary psi | Validate outward separation independent of raw flux sign |
-| Flood fill | Core-side inequality assumes psi above the boundary | Use a sign-neutral inside/outside predicate, consistently with saddle handling |
-| Normalisation | Ratio uses axis/boundary flux | The ratio can remain `(psi - axis_psi)/(boundary_psi - axis_psi)`; audit clamping, tolerances and rejection tests |
-| Current centroid | Compute only for `ip > IP_MIN` | Test `abs(ip)` against a positive threshold, retain signed current in the integral ratio |
-| Replay stop threshold | May use a signed current threshold | Define whether the threshold is magnitude or intentionally polarity-specific |
-| Diagnostics | Field/contour signs and labels | Preserve signed fields and flux, positive geometry/penalties, document native-to-Wb conversion |
+| `-1` if `ip < -IP_MIN` (implemented) | Unchanged for every `ip >= 0`; the orientation flips only for a clearly negative current | Asymmetric near zero: small negative currents are searched as positive |
+| `-1` if `ip < 0` | Symmetric; simplest to explain | The orientation follows noise near zero (harmless to the state, which is sign-neutral) |
+| Flag `NO_AXIS` when `|ip| <= IP_MIN`, after every step has run | The caller cannot use a near-zero equilibrium by mistake; timing unchanged | Hides equilibria the search did find; changes the v1 behaviour at small positive current |
+| Hysteresis on the orientation | Stable through noise | Needs state held by the caller, a new argument of `rtgsfit()` |
 
-## Proposed design to evaluate
+## Tests
 
-Introduce one explicitly defined flux orientation `s` and use `s * psi` only for topology
-comparisons, not to overwrite the physical flux. Define `s` so the selected axis is a maximum in
-the comparison coordinate. It must come from a documented current/flux convention, not an
-unverified `sign(ip)` shortcut: COCOS, Green-function signs and source flux normalisation all
-matter. Apply the same orientation to axis, saddle, limiter and core tests.
+* `tests/test_analytic_replay.py::test_negative_current_is_the_exact_mirror` replays the analytic
+  equilibrium with every measurement and coil current negated at alternate calls, starting
+  negative. `ip`, all fluxes, fields, `j_phi`, the DOF values and the predicted constraints are
+  exactly negated. The axis, x-point positions, mask, normalised flux, boundary outline, chi-square
+  and status are bit-for-bit identical.
+* `tests/test_separatrix.py` runs the diverted and limited separatrix tests with `psi` negated.
+* `tests/test_analytic_replay.py::test_zero_current_fails_cleanly` checks zero current.
 
-Zero current is not an orientation. Near the configured current floor, return an explicit
-no-axis/invalid-equilibrium state rather than silently selecting a polarity. A reversal through
-zero needs an agreed policy for retaining or resetting the previous Picard state.
+## Still to do
 
-The existing normalised flux and basis functions are promising because they are insensitive to
-a simultaneous sign reversal of physical flux, axis flux and boundary flux. This does not by
-itself prove that axis selection or flood filling is correct.
-
-## Required acceptance tests before implementation is called complete
-
-1. Replay a valid synthetic case, then reverse **all** contributing currents and magnetic signals
-   with the same geometry. Verify signed psi, fields, plasma/passive currents and reconstructed
-   signals reverse; axis location, normalised flux, mask, shape and chi-square stay consistent.
-2. Cover limited and diverted equilibria, two X-points, competing o-points and saddles on grid
-   vertices. Verify comparisons and tie-breaking, not just successful return codes.
-3. Test near-zero current, exactly zero current and a time sequence crossing zero. Specify the
-   expected state-reset/continuation policy before choosing a behaviour.
-4. Verify C and offline Python conventions against an independent signed equilibrium and GSFit.
-   Preserve the existing positive-current and v1 regression tolerances.
-5. Audit external PCS assumptions and thresholds: fixing only the library is insufficient if
-   the caller still rejects negative current.
-
-The faster Poisson solver in #105 is independent work and remains deferred.
+* Validate against an independent negative-current equilibrium, for example from GSFit or
+  FreeGSNKE, with a diverted plasma.
+* Audit the rest of the PCS. A first look at the generated code (`RT_Diagnostics.c`,
+  `Control_Variables.c`) found no sign assumption on the RT-GSFit side: the input switch follows the
+  enable/reset flag, not ip, and the `Sat_Ip_RTGSFIT` limits are symmetric, ±2 MA. PCS logic that
+  does not use RT-GSFit, such as plasma detection or phase changes, may still assume positive current.

@@ -217,7 +217,7 @@ blocked algorithm, so the result is identical to `LAPACKE_dgelss()` but with no 
 ### 4.4 Plasma current and residual
 
     j_phi = sum_k fit_dof[k] basis_k,     ip = d_r d_z sum j_phi
-    current_centroid_r = sum(j_phi R) / sum(j_phi)   (only if ip > SETTINGS:IP_MIN)
+    current_centroid_r = sum(j_phi R) / sum(j_phi)   (only if |ip| > SETTINGS:IP_MIN)
     fit_prediction = fit_matrix fit_dof
     chi_sq_magnetic = sum over constraint rows of (fit_target - fit_prediction)²
     constraint_reconstructed = CONSTRAINT:G_COIL coil_current + fit_prediction / FIT:WEIGHT
@@ -266,6 +266,17 @@ The [analytic derivation](analytic_solution/analytic_solution.pdf) uses the same
 
     psi = GRID:G_COIL coil_current + GRID:G_PASSIVE fit_dof[N_PLASMA:] + psi_plasma
 
+Sections 4.7 to 4.9 assume that `psi` is largest on the magnetic axis, as it is for positive plasma
+current. For either sign of current they work on the oriented flux
+
+    orientation = -1 if ip < -SETTINGS:IP_MIN, else +1
+    psi_oriented = orientation psi
+
+and `psi` below means `psi_oriented`. The outputs `psi`, `axis_psi`, `boundary_psi` and `xpt_psi` are
+physical flux: the last three are multiplied by `orientation` again before `rtgsfit()` returns.
+`psi_norm` and `mask` do not depend on the sign, so the current can reverse between calls. No step
+is skipped at small current, to keep the run time steady; see [negative current](negative_current.md).
+
 ### 4.7 Magnetic axis and x-points
 
 Every grid cell inside the limiter is examined from each of its four corners: `psi` is expanded to
@@ -311,7 +322,7 @@ so the next call restarts from the last good equilibrium.
 | 4 | `RTGSFIT_ERR_TOO_MANY_XPTS` | `N_XPT_MAX` x-points found before the search ended |
 | 8 | `RTGSFIT_ERR_TOO_MANY_OPTS` | Reserved (v1 compatibility) |
 | 16 | `RTGSFIT_ERR_AXIS_OUTSIDE_CORE` | The grid point nearest the axis is not in the core |
-| 32 | `RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS` | `boundary_psi > axis_psi` |
+| 32 | `RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS` | `boundary_psi > axis_psi` in oriented flux (section 4.6) |
 | 64 | `RTGSFIT_ERR_ARGUMENT_SIZE` | An array length does not match the preshot, or a null pointer |
 | 128 | `RTGSFIT_ERR_LAPACK` | `dgelss` returned non-zero `lapack_info` |
 | 256 | `RTGSFIT_ERR_FIT_INVALID_ARGUMENT` | Negative LAPACK info; OR-ed with 128 |
@@ -1372,10 +1383,6 @@ Regenerate the external RTGSFIT CSV before writing the new result schema; the wr
 that it matches. No legacy nodes are deleted automatically.
 
 ## 12. Future work
-
-Negative-current support is **not implemented yet**. See the
-[polarity assessment](negative_current.md) for the topology assumptions, proposed sign-neutral
-formulation and required reversal/zero-crossing tests.
 
 * **Faster Poisson solver** (PR #105): a sine transform in Z and a tridiagonal solve per mode in R,
   storing three small stencil arrays instead of the banded LU factors. It would roughly halve the

@@ -1,6 +1,7 @@
 /*
  * Magnetic nulls: points where grad(psi) = 0. The o-point with the largest psi is the magnetic
- * axis; the saddle points are x-points.
+ * axis; the saddle points are x-points. For negative plasma current, `rtgsfit()` passes -psi, so
+ * that the axis is still the largest.
  */
 #ifndef RTGSFIT_MAGNETIC_NULLS_H
 #define RTGSFIT_MAGNETIC_NULLS_H
