@@ -49,12 +49,12 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  * the free-boundary Poisson problem for psi, and then locates the magnetic axis, the x-points and
  * the plasma boundary.
  *
- * Inputs:
- *   constraint_measured       measured constraints, ordered as PRESHOT.CONSTRAINT:NAMES; the
- *                             caller applies the sensor replacement to the PCS magnetic signals:
- *                             constraint_measured = CONSTRAINT:REPLACEMENT @ mag_signal
- *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES; the caller
- *                             applies the coil matrix: coil_current = COIL:SIGNAL2COIL @ coil_signal
+ * Inputs, which the caller computes from the PCS signals before the call (rtgsfit() applies
+ * neither CONSTRAINT:REPLACEMENT nor COIL:SIGNAL2COIL):
+ *   constraint_measured       measured constraints after the sensor replacement, ordered as
+ *                             PRESHOT.CONSTRAINT:NAMES: CONSTRAINT:REPLACEMENT @ mag_signal
+ *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES:
+ *                             COIL:SIGNAL2COIL @ coil_signal
  *
  * Inputs and outputs (the result of one iteration is the starting guess of the next):
  *   psi_norm                  normalised poloidal flux on the grid: 0 on the axis, 1 on the boundary

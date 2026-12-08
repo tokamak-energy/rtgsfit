@@ -7,8 +7,8 @@ confused with changing coordinate convention.
 
 ## Linear parts
 
-Green-function superposition, measurement replacement, the least-squares solve and the Poisson
-operator are linear. Signed coil/passive/plasma currents can pass through these stages without
+Green-function superposition, the sensor replacement (applied by the caller before `rtgsfit()`), the
+least-squares solve and the Poisson operator are linear. Signed coil/passive/plasma currents can pass through these stages without
 reversing R or Z coordinates. The fitted coefficients themselves may have either sign.
 Regularisation penalties are quadratic and do not require a new sign.
 

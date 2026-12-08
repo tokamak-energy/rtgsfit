@@ -1,8 +1,9 @@
 """The PCS-like ST40 mode, `st40_tepcs`: the PCS's own inputs, from the raw TEPCS counts.
 
 The `st40_tepcs` reader calibrates the TEPCS digitiser counts as the PCS does, with the pulse's PSS
-calibration and the sensor-replacement matrix. The PSS and TEPCS tests at the top use small synthetic
-records; the rest need the TE network (--te-network).
+calibration, offset and drift subtraction and MAG compensation matrix. It returns `mag_signal`; the
+sensor replacement is applied afterwards, by `Signals.constraint_measured`. The PSS and TEPCS tests at
+the top use small synthetic records; the rest need the TE network (--te-network).
 """
 
 from __future__ import annotations

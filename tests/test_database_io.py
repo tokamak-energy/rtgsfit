@@ -159,7 +159,7 @@ def test_build_writes_the_active_preshot_and_reuses_it(analytic_preshot: Preshot
 
 def test_rebuilding_for_another_preshot_reloads_the_library(analytic_preshot: Preshot) -> None:
     def call(rtgsfit: Rtgsfit, preshot: Preshot) -> int:
-        return rtgsfit(np.zeros(preshot.sizes["N_MAG_SIGNAL"]), np.zeros(preshot.sizes["N_COIL"])).status
+        return rtgsfit(np.zeros(preshot.sizes["N_CONSTRAINT"]), np.zeros(preshot.sizes["N_COIL"])).status
 
     coarse = build_preshot(load_settings("analytic").copy_with({"analytic/grid/n_r": 33, "analytic/grid/n_z": 65}))
     before = Rtgsfit.build(analytic_preshot)
