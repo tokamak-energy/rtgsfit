@@ -107,8 +107,11 @@ endif
 $(GENERATOR): $(TOOLS_DIR)/write_preshot.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(TOOL_CFLAGS) $< -o $@
 
+# Linked without the caller's LD_LIBRARY_PATH: MATLAB's system(), which the PCS uses to run make, puts
+# MATLAB's own libstdc++ first, and the linker fails on it while resolving MDSplus's dependencies.
+# The rpath still finds MDSplus when the generator runs.
 $(GENERATOR_MDSPLUS): $(TOOLS_DIR)/write_preshot.c $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(TOOL_CFLAGS) -DRTGSFIT_MDSPLUS -isystem $(MDSPLUS_DIR)/include $< -o $@ \
+	LD_LIBRARY_PATH= $(CC) $(TOOL_CFLAGS) -DRTGSFIT_MDSPLUS -isystem $(MDSPLUS_DIR)/include $< -o $@ \
 	    -L$(MDSPLUS_DIR)/lib -Wl,-rpath,$(MDSPLUS_DIR)/lib -lMdsLib
 
 # --------------------------------------------------------------------------------------------
