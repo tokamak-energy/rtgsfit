@@ -989,10 +989,7 @@ struct required_capture_variable
 static const struct required_capture_variable required_capture_variables[] = {
     REQUIRED_VARIABLE("INPUT", "time", RTGSFIT_CAPTURE_FLOAT64, dim_time),
     REQUIRED_VARIABLE("INPUT", "mag_signal", RTGSFIT_CAPTURE_FLOAT64, dim_time_mag_signal),
-    REQUIRED_VARIABLE("INPUT",
-                      "constraint_measured",
-                      RTGSFIT_CAPTURE_FLOAT64,
-                      dim_time_constraint),
+    REQUIRED_VARIABLE("INPUT", "constraint_measured", RTGSFIT_CAPTURE_FLOAT64, dim_time_constraint),
     REQUIRED_VARIABLE("INPUT", "coil_signal", RTGSFIT_CAPTURE_FLOAT64, dim_time_coil_signal),
     REQUIRED_VARIABLE("INPUT", "coil_current", RTGSFIT_CAPTURE_FLOAT64, dim_time_coil),
     REQUIRED_VARIABLE("OUTPUT", "status", RTGSFIT_CAPTURE_INT32, dim_time),
