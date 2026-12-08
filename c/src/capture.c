@@ -69,7 +69,7 @@ static const char *const dim_grid_coil[] = {"N_GRID", "N_COIL"};
 static const char *const dim_grid_passive[] = {"N_GRID", "N_PASSIVE"};
 static const char *const dim_edge_edge[] = {"N_EDGE", "N_EDGE"};
 static const char *const dim_limiter_interp[] = {"N_LIMITER", "N_INTERP"};
-static const char *const dim_coil_matrix[] = {"N_COIL_SIGNAL", "N_COIL"};
+static const char *const dim_coil_signal2coil[] = {"N_COIL", "N_COIL_SIGNAL"};
 static const char *const dim_constraint_coil[] = {"N_CONSTRAINT", "N_COIL"};
 static const char *const dim_constraint_mag_signal[] = {"N_CONSTRAINT", "N_MAG_SIGNAL"};
 static const char *const dim_fit_target_grid[] = {"N_FIT_TARGET", "N_GRID"};
@@ -244,11 +244,11 @@ static const struct rtgsfit_capture_variable compiled_nodes[] = {
                  dim_n_coil_signal,
                  COIL_COIL_SIGNALS),
     CAPTURE_NODE("PRESHOT/COIL",
-                 "MATRIX",
+                 "SIGNAL2COIL",
                  RTGSFIT_CAPTURE_FLOAT64,
                  2,
-                 dim_coil_matrix,
-                 COIL_MATRIX),
+                 dim_coil_signal2coil,
+                 COIL_SIGNAL2COIL),
     CAPTURE_NODE("PRESHOT/INITIAL",
                  "PSI_NORM",
                  RTGSFIT_CAPTURE_FLOAT64,
@@ -309,7 +309,7 @@ static const struct
     {"PRESHOT/SETTINGS", "IP_MIN"},
     {"PRESHOT/COIL", "NAMES"},
     {"PRESHOT/COIL", "COIL_SIGNALS"},
-    {"PRESHOT/COIL", "MATRIX"},
+    {"PRESHOT/COIL", "SIGNAL2COIL"},
     {"PRESHOT/INITIAL", "PSI_NORM"},
     {"PRESHOT/INITIAL", "MASK"},
     {"PRESHOT/INFO", "SETTINGS"},

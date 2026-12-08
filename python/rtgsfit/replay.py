@@ -44,7 +44,7 @@ from rtgsfit.settings import Settings
 
 
 def preshot_location(settings: Settings, section: str = "preshot", key: str = "reader") -> str:
-    """Where the preshot comes from, e.g. `rtgsfit_mdsplus {"pulse": 52000230, "run_name": "TEST04"}`."""
+    """Where the preshot comes from, e.g. `rtgsfit_mdsplus {"pulse": 52000230, "run_name": "TEST05"}`."""
     name = str(settings[section][key])
     options = settings[section].get(name, {})
     return f"{name} {json.dumps(options, default=str)}" if options else name

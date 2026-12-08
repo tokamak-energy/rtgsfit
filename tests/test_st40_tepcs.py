@@ -158,7 +158,7 @@ def case(request: pytest.FixtureRequest) -> tuple[Settings, Results]:
         "replay/time_start": time,
         "replay/time_end": time,
         "replay/repeat": 10,
-        "preshot/rtgsfit_mdsplus/run_name": "PRESHOT11" if pulse < 12551 else "PRESHOT10",
+        "preshot/rtgsfit_mdsplus/run_name": "PRESHOT14" if pulse < 12551 else "PRESHOT13",
     })  # fmt: skip
     return settings, replay(settings, verbose=False)
 

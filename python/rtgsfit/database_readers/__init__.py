@@ -86,8 +86,8 @@ class Signals:
         return self.mag_signal @ np.asarray(preshot["CONSTRAINT:REPLACEMENT"]).T
 
     def coil_current(self, preshot: Preshot) -> FloatArray:
-        """[N_TIME, N_COIL]: coil_current = coil_signal @ PRESHOT.COIL:MATRIX."""
-        return self.coil_signal @ preshot["COIL:MATRIX"]
+        """[N_TIME, N_COIL]: coil_current = PRESHOT.COIL:SIGNAL2COIL @ coil_signal at each time."""
+        return self.coil_signal @ np.asarray(preshot["COIL:SIGNAL2COIL"]).T
 
 
 class PreshotReader(ABC):

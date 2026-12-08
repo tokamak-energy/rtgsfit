@@ -129,8 +129,8 @@ PF coil circuits and the coil matrix that makes their currents from coil_signal.
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
 | `PRESHOT.COIL:NAMES` | `COIL_NAMES` | `(SIZES.N_COIL)` | str | dimensionless | PF coil circuit names |
-| `PRESHOT.COIL:COIL_SIGNALS` | `COIL_COIL_SIGNALS` | `(len(COIL:COIL_SIGNALS))` | str | dimensionless | PCS coil signal names in MATRIX row order |
-| `PRESHOT.COIL:MATRIX` | `COIL_MATRIX` | `(len(COIL:COIL_SIGNALS), SIZES.N_COIL)` | float64 | dimensionless | Maps PCS signals to PF coil currents before the fit: coil_current = coil_signal @ MATRIX |
+| `PRESHOT.COIL:COIL_SIGNALS` | `COIL_COIL_SIGNALS` | `(len(COIL:COIL_SIGNALS))` | str | dimensionless | PCS coil signal names in SIGNAL2COIL column order |
+| `PRESHOT.COIL:SIGNAL2COIL` | `COIL_SIGNAL2COIL` | `(SIZES.N_COIL, len(COIL:COIL_SIGNALS))` | float64 | dimensionless | Maps PCS signals to PF coil currents before the fit: coil_current = SIGNAL2COIL @ coil_signal |
 
 ### `PRESHOT.INITIAL`
 
@@ -507,7 +507,7 @@ Inputs and settings.
 | `INPUT:PRESHOT_SRC` |  | scalar | str | dimensionless | Where the preshot was read from |
 | `INPUT:CODE_VERSION` |  | scalar | str | dimensionless | RT-GSFit version |
 | `INPUT:MAG_SIGNAL` |  | `(len(:TIME), SIZES.N_MAG_SIGNAL)` | float64 | mixed | PCS inputs in PRESHOT.CONSTRAINT:MAG_SIGNALS order |
-| `INPUT:COIL_SIGNAL` |  | `(len(:TIME), len(COIL:COIL_SIGNALS))` | float64 | ampere | PCS coil signals; coil_current = coil_signal @ PRESHOT.COIL:MATRIX |
+| `INPUT:COIL_SIGNAL` |  | `(len(:TIME), len(COIL:COIL_SIGNALS))` | float64 | ampere | PCS coil signals; coil_current = PRESHOT.COIL:SIGNAL2COIL @ coil_signal |
 
 ### `TIMING`
 

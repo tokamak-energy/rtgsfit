@@ -224,7 +224,7 @@ def test_reader_gives_rt_gsfit_the_inputs_gsfit_fits(pulse: int) -> None:
 
 @pytest.mark.te_network
 def test_mdsplus_preshot_is_the_gsfit_build() -> None:
-    """`PRESHOT09` is GSFit's build, which is the same for every pulse in both coil eras."""
+    """`PRESHOT12` is GSFit's build, which is the same for every pulse in both coil eras."""
     from stored_preshot import assert_mdsplus_preshot_is_the_gsfit_build
 
     assert_mdsplus_preshot_is_the_gsfit_build(load_settings("st40_magrun16"))

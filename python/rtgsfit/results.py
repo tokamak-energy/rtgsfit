@@ -109,9 +109,8 @@ def collect_results(
                 "WEIGHT": np.tile(weight[rows], (n_time, 1)),
             }
         }
-    coil_signal = signals.coil_signal[:n_time]
     constraints["PF_CURRENT"] = {
-        "ALL": {"NAMES": list(preshot["COIL:NAMES"]), "MEASURED": coil_signal @ preshot["COIL:MATRIX"]}
+        "ALL": {"NAMES": list(preshot["COIL:NAMES"]), "MEASURED": signals.coil_current(preshot)[:n_time]}
     }
 
     r, z = np.asarray(preshot["GRID:R"]), np.asarray(preshot["GRID:Z"])
@@ -193,7 +192,7 @@ def collect_results(
             "PRESHOT_SRC": preshot_source,
             "CODE_VERSION": code_version,
             "MAG_SIGNAL": np.asarray(signals.mag_signal[:n_time], dtype=np.float64),
-            "COIL_SIGNAL": np.asarray(coil_signal, dtype=np.float64),
+            "COIL_SIGNAL": np.asarray(signals.coil_signal[:n_time], dtype=np.float64),
         },
         "TIMING": {"SECTIONS": list(TIMING_SECTIONS), "DURATION": timing},
     }

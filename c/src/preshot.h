@@ -45,7 +45,7 @@ extern const char *const FIT_DOF_NAMES[N_FIT_DOF];
 extern const char *const FIT_DOF_UNITS[N_FIT_DOF];
 extern const char *const COIL_NAMES[N_COIL];
 extern const char *const COIL_COIL_SIGNALS[PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL)];
-extern const double COIL_MATRIX[PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL) * N_COIL];
+extern const double COIL_SIGNAL2COIL[N_COIL * PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL)];
 extern const double INITIAL_PSI_NORM[N_GRID];
 extern const int32_t INITIAL_MASK[N_GRID];
 extern const char *const INFO_SETTINGS;

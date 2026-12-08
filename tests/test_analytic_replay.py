@@ -260,14 +260,14 @@ def test_constraint_measured_applies_sensor_replacement(monkeypatch: pytest.Monk
     assert_array_equal(signals.constraint_measured(preshot), [[0.5 * (1.0 + 2.0), *mag_signal]])
 
 
-def test_coil_matrix_is_stored_as_matlab_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """COIL:MATRIX is stored [N_COIL_SIGNAL, N_COIL], as in v1, so MATLAB reads [N_COIL, N_COIL_SIGNAL]."""
+def test_signal2coil_is_stored_coil_by_signal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """COIL:SIGNAL2COIL is stored [N_COIL, N_COIL_SIGNAL], like CONSTRAINT:REPLACEMENT."""
 
     def two_signals(inputs: PreshotInputs) -> Preshot:
         return assemble_preshot(replace(inputs, coil_signals=["A", "B"], coil_matrix=np.array([[2.0, -1.0]])))
 
     monkeypatch.setattr(analytic, "assemble_preshot", two_signals)
     preshot = read_preshot(load_settings("analytic").copy_with({"analytic/grid/n_r": 9, "analytic/grid/n_z": 17}))
-    assert_array_equal(preshot["COIL:MATRIX"], [[2.0], [-1.0]])
+    assert_array_equal(preshot["COIL:SIGNAL2COIL"], [[2.0, -1.0]])
     signals = Signals(np.zeros(1), np.zeros((1, preshot.sizes["N_MAG_SIGNAL"])), np.array([[3.0, 4.0]]))
     assert_array_equal(signals.coil_current(preshot), [[2.0]])

@@ -189,8 +189,9 @@ def _read_variable(group: Any, name: str, spec: Spec, sizes: dict[str, int]) -> 
 def _check_mapping(actual: np.ndarray, signal: np.ndarray, matrix: np.ndarray, message: str) -> None:
     """Check `actual == signal @ matrix` to rounding: the PCS may sum the terms in another order.
 
-    The tolerance scales with `|signal| @ |matrix|`, not with the result, as rows such as DIVPSRT are differences of
-    large terms. NaN must be in the same places.
+    `signal` is [N_TIME, n], so `matrix` is the transpose of the preshot matrix. The tolerance scales with
+    `|signal| @ |matrix|`, not with the result, as rows such as DIVPSRT are differences of large terms. NaN must be
+    in the same places.
     """
     expected = signal @ matrix
     tolerance = 1e-12 * (np.abs(signal) @ np.abs(matrix))
@@ -350,8 +351,10 @@ def read_capture(path: str | Path) -> Capture:
             values["constraint_measured"], signals.mag_signal, np.asarray(preshot["CONSTRAINT:REPLACEMENT"]).T,
             "constraint_measured does not match CONSTRAINT:REPLACEMENT @ mag_signal",
         )  # fmt: skip
-        if not np.allclose(values["coil_current"], signals.coil_current(preshot), rtol=1e-12, atol=0.0, equal_nan=True):
-            raise ValueError("capture coil_current does not match coil_signal @ COIL:MATRIX")
+        _check_mapping(
+            values["coil_current"], signals.coil_signal, np.asarray(preshot["COIL:SIGNAL2COIL"]).T,
+            "coil_current does not match COIL:SIGNAL2COIL @ coil_signal",
+        )  # fmt: skip
         outputs = {
             name: _read_variable(dataset["OUTPUT"], name, (dtype, ("N_TIME", *dims)), sizes)
             for name, (dtype, dims) in OUTPUTS.items()

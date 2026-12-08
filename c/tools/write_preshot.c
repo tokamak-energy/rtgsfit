@@ -143,7 +143,7 @@ static const struct node CAPTURE_NODES[] = {
     {"FIT", "DOF_UNITS", STRING, {"N_FIT_DOF"}},
     {"COIL", "NAMES", STRING, {"N_COIL"}},
     {"COIL", "COIL_SIGNALS", STRING, {"N_COIL_SIGNAL"}},
-    {"COIL", "MATRIX", FLOAT64, {"N_COIL_SIGNAL", "N_COIL"}},
+    {"COIL", "SIGNAL2COIL", FLOAT64, {"N_COIL", "N_COIL_SIGNAL"}},
     {"INITIAL", "PSI_NORM", FLOAT64, {"N_GRID"}},
     {"INITIAL", "MASK", INT32, {"N_GRID"}},
     {"INFO", "SETTINGS", STRING, {NULL}},
