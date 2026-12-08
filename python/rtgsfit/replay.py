@@ -12,7 +12,8 @@ A replay is
 
 1. read the preshot with the `preshot/reader`;
 2. compile it into `librtgsfit.so` (cached; see `rtgsfit.library`);
-3. read the signals with the `signals/reader`;
+3. read the signals with the `signals/reader`, and apply the sensor replacement and coil matrix to them, as
+   the PCS does before calling `rtgsfit()`;
 4. call `rtgsfit()` once per time slice, passing `psi_norm` and `mask` from one call to the next;
 5. collect the results in the data-dictionary layout and pass them to every `writers/names` writer.
 """
@@ -116,12 +117,13 @@ def replay(
     rtgsfit = Rtgsfit.build(preshot, BuildOptions.from_settings(settings))
     if verbose:
         print(f"Using C library: {rtgsfit.library_path}")
+    constraint_measured = signals.constraint_measured(preshot)
     coil_current = signals.coil_current(preshot)
 
     slices: list[SliceResult] = []
     start = wall_clock.perf_counter()
     for i, time in enumerate(signals.time):
-        result = rtgsfit(signals.mag_signal[i], coil_current[i])
+        result = rtgsfit(constraint_measured[i], coil_current[i])
         slices.append(result)
         if verbose:
             print(f"t = {time * 1e3:8.2f} ms  ip = {result.ip:11.4e} A  chi_sq = {result.chi_sq_magnetic:9.3e}  "

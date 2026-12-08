@@ -50,8 +50,11 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  * the plasma boundary.
  *
  * Inputs:
- *   mag_signal                PCS magnetic signals, ordered as PRESHOT.CONSTRAINT:MAG_SIGNALS
- *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES
+ *   constraint_measured       measured constraints, ordered as PRESHOT.CONSTRAINT:NAMES; the
+ *                             caller applies the sensor replacement to the PCS magnetic signals:
+ *                             constraint_measured = CONSTRAINT:REPLACEMENT @ mag_signal
+ *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES; the caller
+ *                             applies the coil matrix: coil_current = coil_signal @ COIL:MATRIX
  *
  * Inputs and outputs (the result of one iteration is the starting guess of the next):
  *   psi_norm                  normalised poloidal flux on the grid: 0 on the axis, 1 on the boundary
@@ -61,7 +64,6 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  *   psi                       total poloidal flux [Wb]; Wb/rad only with legacy analytic preshots
  *   j_phi                     toroidal plasma current density on the grid [A/m^2]
  *   fit_dof                   fitted DOF values, not weighted: plasma first, then passive
- *   constraint_measured       unweighted constraint values after sensor replacement
  *   constraint_reconstructed  unweighted constraints predicted by the fitted equilibrium
  *   xpt_r, xpt_z, xpt_psi     output arrays with capacity N_XPT_MAX; all lengths must match
  *   xpt_r                     R coordinates [m], sorted by descending psi
@@ -80,8 +82,8 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  * Returns a bitwise OR of `enum rtgsfit_status`. When the status is non-zero, `psi_norm` and
  * `mask` are left unchanged, so the next iteration restarts from the last good equilibrium.
  */
-int32_t rtgsfit(const double mag_signal[],
-                const int32_t n_mag_signal,
+int32_t rtgsfit(const double constraint_measured[],
+                const int32_t n_constraint_measured,
                 const double coil_current[],
                 const int32_t n_coil_current,
                 double psi_norm[],
@@ -94,8 +96,6 @@ int32_t rtgsfit(const double mag_signal[],
                 const int32_t n_j_phi,
                 double fit_dof[],
                 const int32_t n_fit_dof,
-                double constraint_measured[],
-                const int32_t n_constraint_measured,
                 double constraint_reconstructed[],
                 const int32_t n_constraint_reconstructed,
                 double xpt_r[],
@@ -166,7 +166,7 @@ uint32_t rtgsfit_get_preshot_checksum(void);
  */
 enum rtgsfit_timer
 {
-    RTGSFIT_TIMER_CONSTRAINTS = 0, /* sensor replacement and coil subtraction */
+    RTGSFIT_TIMER_CONSTRAINTS = 0, /* coil subtraction and weighting */
     RTGSFIT_TIMER_BASIS,           /* plasma current basis functions */
     RTGSFIT_TIMER_FIT_MATRIX,      /* plasma columns of the least-squares matrix */
     RTGSFIT_TIMER_LEAST_SQUARES,   /* LAPACK dgelss */

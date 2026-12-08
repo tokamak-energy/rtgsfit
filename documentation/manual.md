@@ -36,7 +36,7 @@ is running:
 | | Preshot (before the pulse) | Real time (every PCS cycle) |
 |---|---|---|
 | Language | Python (`python/rtgsfit`) | C (`c/src`) |
-| Inputs | Machine description, sensor geometry, settings | `mag_signal`, `coil_current`, last `psi_norm` and `mask` |
+| Inputs | Machine description, sensor geometry, settings | `constraint_measured`, `coil_current`, last `psi_norm` and `mask` |
 | Work | Greens functions, LU factors of the Grad-Shafranov operator, weighted response matrices, ... | One least-squares fit, one Poisson solve, null and boundary search |
 | Output | The preshot: `PRESHOT.*` in MDSplus, compiled into C as constants | The equilibrium of this cycle |
 | Allocation | Any | None: all memory is static |
@@ -92,12 +92,16 @@ The fit solves `fit_matrix fit_dof ≈ fit_target`. Descriptive names supersede 
 `a_matrix`, `x_vec` and `b_vec`; only the fitted unknowns are degrees of freedom. X-points are `xpt`.
 See also the [source and variable reference](code_reference.md).
 
+A *signal* (`mag_signal`, `coil_signal`) is named after a PCS channel; a *constraint* or *coil current* is named after a
+row of the preshot (`CONSTRAINT:NAMES`, `COIL:NAMES`). `rtgsfit()` takes only the latter: the caller maps the signals
+with `CONSTRAINT:REPLACEMENT` and `COIL:MATRIX` first (section 4.1).
+
 | Symbol (code name) | Size | Definition |
 |---|---|---|
-| `mag_signal` | `N_MAG_SIGNAL` | PCS magnetic signals passed to `rtgsfit()`, in the order of `PRESHOT.CONSTRAINT:MAG_SIGNALS`. They include signals used only to replace faulty sensors. (v1: `meas_pcs`) |
-| `coil_signal` | len(`COIL:COIL_SIGNALS`) | PCS coil signals, in the order of `PRESHOT.COIL:COIL_SIGNALS` (PSU currents, Rogowski wires). Python only. |
-| `coil_current` | `N_COIL` | PF coil circuit currents: `coil_current = COIL:MATRIX coil_signal`. (v1: `coil_curr`) |
-| `constraint_measured` | `N_CONSTRAINT` | Constraint values from the measurements: `CONSTRAINT:REPLACEMENT mag_signal`. Flux loops, then Bp probes, then Rogowski coils. |
+| `mag_signal` | `N_MAG_SIGNAL` | PCS magnetic signals, in the order of `PRESHOT.CONSTRAINT:MAG_SIGNALS`. They include signals used only to replace faulty sensors. The caller maps them to `constraint_measured`; C never sees them. (v1: `meas_pcs`) |
+| `coil_signal` | len(`COIL:COIL_SIGNALS`) | PCS coil signals, in the order of `PRESHOT.COIL:COIL_SIGNALS` (PSU currents, Rogowski wires). The caller maps them to `coil_current`; C never sees them. |
+| `coil_current` | `N_COIL` | PF coil circuit currents passed to `rtgsfit()`: `coil_current = COIL:MATRIX coil_signal`. (v1: `coil_curr`) |
+| `constraint_measured` | `N_CONSTRAINT` | Constraint values from the measurements, passed to `rtgsfit()`: `constraint_measured = CONSTRAINT:REPLACEMENT mag_signal`. Flux loops, then Bp probes, then Rogowski coils. |
 | `constraint_reconstructed` | `N_CONSTRAINT` | The same constraints computed from the fitted equilibrium. |
 | `fit_target` | `N_FIT_TARGET` | Right-hand side of the least-squares problem: the weighted constraints minus the coil contribution, then `N_REG` zeros for the regularisation rows. (v1: `meas`) |
 | `fit_matrix` | `[N_FIT_TARGET, N_FIT_DOF]` | The weighted response of every row of `fit_target` to every entry of `fit_dof`. (v1: `g_coef_meas_w`) |
@@ -126,18 +130,19 @@ The method follows LIUQE [Moret et al. 2015]. One call of `rtgsfit()` does the 1
 
 ### 4.1 Constraints and `fit_target`
 
-`measurement_processing_prepare()` in `c/src/measurement_processing.c` performs this step.
-It takes the sensor replacement matrix, coil response and weights as explicit checked
-array/length pairs, and has no preshot dependency. For now `rtgsfit()` calls it so that existing
-PCS and replay callers keep working. It can later move to the PCS input-processing layer.
-
 Faulty sensors are replaced by combinations of other signals (for example a broken Rogowski coil by
 `I = V / R` from neighbouring flux loop voltages). The replacement is the matrix
 `CONSTRAINT:REPLACEMENT [N_CONSTRAINT, N_MAG_SIGNAL]`; an identity row keeps a sensor as it is:
 
     constraint_measured = CONSTRAINT:REPLACEMENT mag_signal
 
-The coils' contribution is known, so it is subtracted, and every row is weighted by
+The caller applies it before `rtgsfit()`, as it applies `COIL:MATRIX` to the coil signals: the PCS with a Simulink
+Gain block in `RT_Diagnostics`, a replay with `Signals.constraint_measured()`. Both matrices stay in the preshot,
+built with the Greens functions so that their rows always match, but the fit reads neither of them.
+
+`measurement_processing_prepare()` in `c/src/measurement_processing.c` does the rest of this step.
+It takes the coil response and weights as explicit checked array/length pairs, and has no preshot
+dependency. The coils' contribution is known, so it is subtracted, and every row is weighted by
 `FIT:WEIGHT = 1 / uncertainty`:
 
     fit_target[i] = FIT:WEIGHT[i] (constraint_measured[i] - (CONSTRAINT:G_COIL coil_current)[i])   for i < N_CONSTRAINT
@@ -454,7 +459,7 @@ differs. v1 and v2 trees are not interchangeable (the node names changed, sectio
 | `grid.h` | `struct rtgsfit_grid` and grid helpers |
 | `argument_check.h` | `RTGSFIT_CHECK_SIZE` and `RTGSFIT_CHECK_MIN_SIZE` |
 | `current_basis.c` | Section 4.2 |
-| `measurement_processing.c` | Section 4.1: sensor replacement, coil subtraction and weighting |
+| `measurement_processing.c` | Section 4.1: coil subtraction and weighting |
 | `least_squares.c` | Section 4.3: LAPACK `dgelss` without allocation |
 | `poisson_solver.c` | Section 4.5 |
 | `finite_difference.c` | ∂/∂Z on the grid, and the normal derivative on the edge |
@@ -468,14 +473,13 @@ grid (`c/tests`).
 ### 6.2 Interface
 
 ```c
-int32_t rtgsfit(const double mag_signal[], const int32_t n_mag_signal,
+int32_t rtgsfit(const double constraint_measured[], const int32_t n_constraint_measured,
                 const double coil_current[], const int32_t n_coil_current,
                 double psi_norm[], const int32_t n_psi_norm,     /* in and out */
                 int32_t mask[], const int32_t n_mask,            /* in and out */
                 double psi[], const int32_t n_psi,
                 double j_phi[], const int32_t n_j_phi,
                 double fit_dof[], const int32_t n_fit_dof,
-                double constraint_measured[], const int32_t n_constraint_measured,
                 double constraint_reconstructed[], const int32_t n_constraint_reconstructed,
                 double xpt_r[], const int32_t n_xpt_r,
                 double xpt_z[], const int32_t n_xpt_z,
@@ -488,7 +492,8 @@ int32_t rtgsfit(const double mag_signal[], const int32_t n_mag_signal,
 
 Each length is passed by value. Its `const` qualifier prevents reassignment inside the function;
 callers can still pass ordinary integer variables or literals, and the calling convention is unchanged.
-By contrast, `const double mag_signal[]` prevents writes through `mag_signal` to the input elements.
+By contrast, `const double constraint_measured[]` prevents writes through `constraint_measured` to the input
+elements.
 The state and output buffers remain writable.
 
 Every array is followed by its length, which is checked against the preshot on every call; a
@@ -531,7 +536,7 @@ need to reread or describe the preshot.
 | `code_version` | `const char *` | RT-GSFit release or revision actually deployed in PCS. |
 | `timing_enabled` | `int32_t` | `1` if per-section timing was buffered for every call; otherwise `0`. |
 | `n_time` | `int32_t` | `istep`: actual buffered calls, including failures, **not** allocated capacity `N_iter`. |
-| `variables` | `const struct rtgsfit_capture_variable[]` | One descriptor for each of the four solver inputs and 23 outputs in the [file contract](#76-native-netcdf-captures-replay-and-pcs). Add `OUTPUT/timing` and `OUTPUT/timing_sections` only when timed. No `PRESHOT` descriptors. |
+| `variables` | `const struct rtgsfit_capture_variable[]` | One descriptor for each of the five solver inputs and 22 outputs in the [file contract](#76-native-netcdf-captures-replay-and-pcs). Add `OUTPUT/timing` and `OUTPUT/timing_sections` only when timed. No `PRESHOT` descriptors. |
 | `n_variables` | `int32_t` | Number of descriptors: 27 without timing, 29 with timing. |
 
 For example, `INPUT/time` points to `istep` doubles; `OUTPUT/psi` points to
@@ -956,7 +961,7 @@ capture = read_capture("c/cache/analytic.nc")
 results = capture.to_results()  # no solver, compiler or database access
 ```
 
-#### Logger contract (`rtgsfit-capture-3`)
+#### Logger contract (`rtgsfit-capture-4`)
 
 Use **NetCDF-4**, not the old classic-format v1 file. The shared C writer is `c/src/capture.c`,
 declared in `c/src/capture.h`; replay calls it through ctypes, and a PCS logger can call the same
@@ -968,7 +973,7 @@ Root attributes:
 
 | Attribute | Value |
 |---|---|
-| `schema` | `rtgsfit-capture-3` |
+| `schema` | `rtgsfit-capture-4` |
 | `flux_convention` | `native` |
 | `settings_json` | Effective RT-GSFit JSON settings |
 | `preshot_source` | Original preshot provenance |
@@ -994,10 +999,11 @@ The three groups are:
 * `PRESHOT`: the **complete** preshot data dictionary, with subgroups such as `GRID`, `FIT`
   and `INFO`. Store numeric nodes as their specified int32/float64 type and text as NetCDF4
   strings. This binds the capture to its actual preshot, not a later `BEST` run.
-* `INPUT`: `time[N_TIME]`, `mag_signal[N_TIME,N_MAG_SIGNAL]`, `coil_signal[N_TIME,N_COIL_SIGNAL]` and the
-  actual `coil_current[N_TIME,N_COIL]`, all float64. Inputs precede sensor replacement; coil
-  currents must match `COIL:MATRIX @ coil_signal`. Log both original channels and actual coil
-  currents, not just one reconstructed from a pseudoinverse.
+* `INPUT`: `time[N_TIME]`, the PCS channels `mag_signal[N_TIME,N_MAG_SIGNAL]` and
+  `coil_signal[N_TIME,N_COIL_SIGNAL]`, and the actual `rtgsfit()` arguments
+  `constraint_measured[N_TIME,N_CONSTRAINT]` and `coil_current[N_TIME,N_COIL]`, all float64. The
+  arguments must match `CONSTRAINT:REPLACEMENT @ mag_signal` and `coil_signal @ COIL:MATRIX`. Log
+  both the original channels and the actual arguments, not just one reconstructed from the other.
 * `OUTPUT`: the fields of the C-call `SliceResult`, named as in that Python/C interface:
 
 | Output variables | Dimensions (after `N_TIME`) | Type |
@@ -1005,7 +1011,7 @@ The three groups are:
 | `psi`, `psi_norm`, `j_phi` | `N_Z,N_R` | float64 |
 | `mask` | `N_Z,N_R` | int32 |
 | `fit_dof` | `N_FIT_DOF` | float64 |
-| `constraint_measured`, `constraint_reconstructed` | `N_CONSTRAINT` | float64 |
+| `constraint_reconstructed` | `N_CONSTRAINT` | float64 |
 | `xpt_r`, `xpt_z`, `xpt_psi` | `N_XPT_MAX` | float64 |
 | `status`, `lapack_info`, `xpt_n`, `xpt_diverted` | scalar per time | int32 |
 | `ip`, `axis_psi`, `axis_r`, `axis_z`, `boundary_psi` | scalar per time | float64 |
@@ -1018,7 +1024,9 @@ Log `j_phi` directly: recomputing it from the saved, updated `psi_norm` would us
 iteration state. Retain invalid/nonfinite C outputs and their status codes without substituting
 plausible values. Offline products mask unsuccessful slices.
 
-Readback checks the schema, dimensions, types, preshot hash and coil-current mapping.
+Readback checks the schema, dimensions, types, preshot hash, sensor replacement and coil-current mapping.
+The sensor replacement is checked to rounding relative to `|mag_signal| @ |REPLACEMENT|`, because the PCS may sum
+the terms in another order.
 It does not rerun C or infer missing outputs. `Capture.to_results()` makes fresh result arrays,
 so repeated processing cannot double-convert the native flux. The magnetic field calculation
 remains the existing finite-difference derivative of captured flux; Green-function fields are
@@ -1264,16 +1272,23 @@ SOL would come from the MCVC PSU and MCB from the PSH PSU. `rtgsfit()` only rece
 and can't detect this, but `rtgsfit post-process` rejects a capture whose `coil_current` isn't
 `coil_signal @ COIL:MATRIX`.
 
+`CONSTRAINT:REPLACEMENT` is stored [N_CONSTRAINT, N_MAG_SIGNAL] (`constraint_measured = REPLACEMENT @ mag_signal`),
+like every other matrix, so MATLAB reads its transpose; the PCS transposes it back when it reads the preshot. It is
+56 × 56 for ST40, so the PCS checks the orientation by name: every constraint that is also a magnetic signal must
+have a unit coefficient at (constraint, signal), and a transposed matrix fails this check because the replaced
+sensors shift the columns. `rtgsfit post-process` also rejects a capture whose `constraint_measured` isn't
+`CONSTRAINT:REPLACEMENT @ mag_signal`.
+
 ### 11.3 `rtgsfit()` arguments
 
 | v1 | v2 |
 |---|---|
-| `meas_pcs` | `mag_signal` |
+| `meas_pcs` | `constraint_measured`; the caller applies `CONSTRAINT:REPLACEMENT` to `mag_signal` first (section 11.4) |
 | `coil_curr` | `coil_current` |
 | `flux_norm`, `flux_total` | `psi_norm`, `psi` |
 | `coef` | `fit_dof` |
 | `meas_model`, `n_meas_model` | `constraint_reconstructed` (`fit_prediction` is internal) |
-| | `j_phi`, `constraint_measured`, `chi_sq_total` (new) |
+| | `j_phi`, `chi_sq_total` (new) |
 | `chi_sq_err` | `chi_sq_magnetic` |
 | `flux_boundary`, `plasma_current` | `boundary_psi`, `ip` |
 | `r_mag_axis`, `z_mag_axis`, `mag_axis_flux` | `axis_r`, `axis_z`, `axis_psi` |
@@ -1295,6 +1310,12 @@ and can't detect this, but `rtgsfit post-process` rejects a capture whose `coil_
   `RUN10`, whose `I_ROG_INIVC000` Greens are 2–3% smaller than the newer `RUN19` (v1 schema), which
   matches v2's `PRESHOT10`. Prefer `RUN19`/`PRESHOT10` for current-era PCS work; `st40_magrun16` uses
   PSU2COIL coil currents as described in section 7.3.
+* The caller applies the sensor replacement, as it already applied the coil matrix: `rtgsfit()` takes
+  `constraint_measured = CONSTRAINT:REPLACEMENT mag_signal` [`N_CONSTRAINT`] instead of `mag_signal`, and no longer
+  returns `constraint_measured`, so it only fits. The PCS applies the replacement with a Simulink Gain block beside
+  the coil matrix; a replay uses `Signals.constraint_measured()`. Captures keep both (`rtgsfit-capture-4` moves
+  `constraint_measured` from `OUTPUT` to `INPUT`). The preshot is unchanged: `CONSTRAINT:REPLACEMENT` and
+  `CONSTRAINT:MAG_SIGNALS` are still built with the Greens functions, so their rows always match.
 * The boundary outline and shape are computed in Python after the replay.
 * The analytic test uses exact sensor positions (v1 rounded them to 6 decimals).
 
@@ -1332,8 +1353,8 @@ The PCS magnetic signals were called `meas`; they are now `mag_signal`, matching
 columns or rows it names (`CONSTRAINT:REPLACEMENT`, `COIL:MATRIX`) and has the same name as the argument
 it orders. The result node
 `INPUT:MEAS` becomes `INPUT:MAG_SIGNAL` (`rtgsfit-7`), and the capture variable `meas` becomes
-`mag_signal` (`rtgsfit-capture-3`). The `rtgsfit()` argument is now `mag_signal`; its position and
-type are unchanged. Preshots with the old names are not migrated: `PRESHOT06`, `PRESHOT07` and
+`mag_signal` (`rtgsfit-capture-3`). The `rtgsfit()` argument was renamed `mag_signal` and has since been replaced by
+`constraint_measured` (section 11.4). Preshots with the old names are not migrated: `PRESHOT06`, `PRESHOT07` and
 `PRESHOT08` were rewritten unchanged as `PRESHOT09`, `PRESHOT10` and `PRESHOT11`.
 
 Old result archives are not silently relabelled: their coefficient and native analytic flux

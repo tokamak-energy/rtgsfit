@@ -159,7 +159,8 @@ def compare_preshots(built: Preshot, stored: Preshot, rtol: float = 1e-12) -> bo
 
 
 def print_pcs_inputs(preshot: Preshot) -> None:
-    """What the caller of `rtgsfit()` must supply each cycle, in the order the preshot fixes."""
+    """The PCS signals each cycle, in the order the preshot fixes, and how the PCS maps them to the inputs of
+    `rtgsfit()`."""
     names = np.asarray(preshot["CONSTRAINT:MAG_SIGNALS"]).astype(str)
     prefixes = {"PSI_FLOOP_": "flux loops", "B_BPPROBE_": "Bp probes", "I_ROG_": "Rogowski coils",
                 "V_FLOOP_": "flux loop voltages"}  # fmt: skip

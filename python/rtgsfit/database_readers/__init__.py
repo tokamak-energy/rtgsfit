@@ -50,7 +50,11 @@ class InputDataError(ValueError):
 
 @dataclass
 class Signals:
-    """The inputs to `rtgsfit()` at every time slice, before the coil matrix is applied."""
+    """The PCS signals at every time slice, before the sensor replacement and coil matrix are applied.
+
+    `rtgsfit()` takes `constraint_measured(preshot)[i]` and `coil_current(preshot)[i]`; the PCS applies the same
+    two matrices in Simulink before calling it.
+    """
 
     time: FloatArray  # [N_TIME]
     mag_signal: FloatArray  # [N_TIME, N_MAG_SIGNAL], ordered as PRESHOT.CONSTRAINT:MAG_SIGNALS
@@ -76,6 +80,10 @@ class Signals:
             coil_signal=np.repeat(self.coil_signal, n_repeat, axis=0),
             input_quality=self.input_quality.copy(),
         )
+
+    def constraint_measured(self, preshot: Preshot) -> FloatArray:
+        """[N_TIME, N_CONSTRAINT]: constraint_measured = PRESHOT.CONSTRAINT:REPLACEMENT @ mag_signal at each time."""
+        return self.mag_signal @ np.asarray(preshot["CONSTRAINT:REPLACEMENT"]).T
 
     def coil_current(self, preshot: Preshot) -> FloatArray:
         """[N_TIME, N_COIL]: coil_current = coil_signal @ PRESHOT.COIL:MATRIX."""

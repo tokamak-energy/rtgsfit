@@ -267,7 +267,6 @@ class SliceResult:
     mask: IntArray
     j_phi: FloatArray
     fit_dof: FloatArray
-    constraint_measured: FloatArray
     constraint_reconstructed: FloatArray
     xpt_r: FloatArray
     xpt_z: FloatArray
@@ -297,7 +296,7 @@ class Rtgsfit:
 
     ```python
     rtgsfit = Rtgsfit.build(preshot)
-    result = rtgsfit(mag_signal, coil_current)
+    result = rtgsfit(constraint_measured, coil_current)
     ```
     The library keeps a static workspace, so use one `Rtgsfit` at a time. Creating an `Rtgsfit` for a
     rebuilt library (another preshot or other options) unloads the old library; earlier `Rtgsfit`
@@ -312,7 +311,7 @@ class Rtgsfit:
         self._lib = self._loaded.cdll
         self._lib.rtgsfit.restype = _I32
         self._lib.rtgsfit.argtypes = (
-            [_DOUBLE_P, _I32] * 2 + [_DOUBLE_P, _I32, _INT32_P, _I32] + [_DOUBLE_P, _I32] * 8
+            [_DOUBLE_P, _I32] * 2 + [_DOUBLE_P, _I32, _INT32_P, _I32] + [_DOUBLE_P, _I32] * 7
             + [ctypes.POINTER(_I32)] * 2 + [ctypes.POINTER(ctypes.c_double)] * 9 + [ctypes.POINTER(_I32)]
         )  # fmt: skip
         self._lib.rtgsfit_get_sizes.restype = _I32
@@ -352,23 +351,24 @@ class Rtgsfit:
         self.psi_norm = np.array(self.preshot["INITIAL:PSI_NORM"], dtype=np.float64)
         self.mask = np.array(self.preshot["INITIAL:MASK"], dtype=np.int32)
 
-    def __call__(self, mag_signal: FloatArray, coil_current: FloatArray) -> SliceResult:
+    def __call__(self, constraint_measured: FloatArray, coil_current: FloatArray) -> SliceResult:
+        """One iteration; get the inputs with `Signals.constraint_measured` and `Signals.coil_current`."""
         if self._loaded.unloaded:
             raise RuntimeError(
                 f"{self.library_path} was rebuilt and reloaded after this Rtgsfit was created; "
                 "create a new one with Rtgsfit.build(preshot)"
             )
         sizes = self.sizes
-        mag_signal = np.ascontiguousarray(mag_signal, dtype=np.float64)
+        constraint_measured = np.ascontiguousarray(constraint_measured, dtype=np.float64)
         coil_current = np.ascontiguousarray(coil_current, dtype=np.float64)
-        if mag_signal.shape != (sizes["N_MAG_SIGNAL"],) or coil_current.shape != (sizes["N_COIL"],):
+        if constraint_measured.shape != (sizes["N_CONSTRAINT"],) or coil_current.shape != (sizes["N_COIL"],):
             raise ValueError(
-                f"rtgsfit() needs mag_signal of shape ({sizes['N_MAG_SIGNAL']},) and coil_current of shape "
-                f"({sizes['N_COIL']},); got {mag_signal.shape} and {coil_current.shape}"
+                f"rtgsfit() needs constraint_measured of shape ({sizes['N_CONSTRAINT']},) and coil_current of "
+                f"shape ({sizes['N_COIL']},); got {constraint_measured.shape} and {coil_current.shape}"
             )
         arrays = {
             "psi": sizes["N_GRID"], "j_phi": sizes["N_GRID"], "fit_dof": sizes["N_FIT_DOF"],
-            "constraint_measured": sizes["N_CONSTRAINT"], "constraint_reconstructed": sizes["N_CONSTRAINT"],
+            "constraint_reconstructed": sizes["N_CONSTRAINT"],
             "xpt_r": sizes["N_XPT_MAX"], "xpt_z": sizes["N_XPT_MAX"], "xpt_psi": sizes["N_XPT_MAX"],
         }  # fmt: skip
         out = {name: np.zeros(size) for name, size in arrays.items()}
@@ -386,7 +386,7 @@ class Rtgsfit:
         for name in arrays:
             array_args += [out[name], len(out[name])]
         status = self._lib.rtgsfit(
-            mag_signal, len(mag_signal), coil_current, len(coil_current),
+            constraint_measured, len(constraint_measured), coil_current, len(coil_current),
             self.psi_norm, len(self.psi_norm), self.mask, len(self.mask),
             *array_args,
             ctypes.byref(int_scalars["xpt_n"]), ctypes.byref(int_scalars["xpt_diverted"]),

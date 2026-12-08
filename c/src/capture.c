@@ -25,7 +25,7 @@
 #error "capture checksums use little-endian numeric bytes"
 #endif
 
-#define CAPTURE_SCHEMA     "rtgsfit-capture-3"
+#define CAPTURE_SCHEMA     "rtgsfit-capture-4"
 #define CAPTURE_ERROR_SIZE 512
 
 static char capture_error[CAPTURE_ERROR_SIZE];
@@ -989,6 +989,10 @@ struct required_capture_variable
 static const struct required_capture_variable required_capture_variables[] = {
     REQUIRED_VARIABLE("INPUT", "time", RTGSFIT_CAPTURE_FLOAT64, dim_time),
     REQUIRED_VARIABLE("INPUT", "mag_signal", RTGSFIT_CAPTURE_FLOAT64, dim_time_mag_signal),
+    REQUIRED_VARIABLE("INPUT",
+                      "constraint_measured",
+                      RTGSFIT_CAPTURE_FLOAT64,
+                      dim_time_constraint),
     REQUIRED_VARIABLE("INPUT", "coil_signal", RTGSFIT_CAPTURE_FLOAT64, dim_time_coil_signal),
     REQUIRED_VARIABLE("INPUT", "coil_current", RTGSFIT_CAPTURE_FLOAT64, dim_time_coil),
     REQUIRED_VARIABLE("OUTPUT", "status", RTGSFIT_CAPTURE_INT32, dim_time),
@@ -997,10 +1001,6 @@ static const struct required_capture_variable required_capture_variables[] = {
     REQUIRED_VARIABLE("OUTPUT", "mask", RTGSFIT_CAPTURE_INT32, dim_time_grid),
     REQUIRED_VARIABLE("OUTPUT", "j_phi", RTGSFIT_CAPTURE_FLOAT64, dim_time_grid),
     REQUIRED_VARIABLE("OUTPUT", "fit_dof", RTGSFIT_CAPTURE_FLOAT64, dim_time_fit_dof),
-    REQUIRED_VARIABLE("OUTPUT",
-                      "constraint_measured",
-                      RTGSFIT_CAPTURE_FLOAT64,
-                      dim_time_constraint),
     REQUIRED_VARIABLE("OUTPUT",
                       "constraint_reconstructed",
                       RTGSFIT_CAPTURE_FLOAT64,

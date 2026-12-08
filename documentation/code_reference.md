@@ -72,7 +72,7 @@ values; `argument_check.h`, `grid.h` and `preshot.h` are header-only contracts.
 | Stem in `c/src/` | Responsibility |
 |---|---|
 | `rtgsfit` | Wire the stages of one Picard update; sole consumer of compiled preshot constants |
-| `measurement_processing` | Replace sensors, subtract known coil response and weight the fit target |
+| `measurement_processing` | Subtract known coil response and weight the fit target |
 | `current_basis` | Form the three current-density basis functions from the previous good state |
 | `least_squares` | Allocation-free LAPACK SVD solve and classification of raw LAPACK info |
 | `finite_difference` | Checked grid derivatives and interpolation |
@@ -96,8 +96,8 @@ values; `argument_check.h`, `grid.h` and `preshot.h` are header-only contracts.
 | `singular_values`, `rank`, `least_squares_work` | SVD diagnostics and caller-owned LAPACK scratch storage |
 | `basis` | Three current-density basis arrays; constructed from the previous `psi_norm` and `mask` |
 | `constraint_coil` | Known coil response at each fitted magnetic constraint |
-| `constraint_measured` | Sensor-replaced values actually used as constraints; length `N_CONSTRAINT` |
-| `mag_signal` | Raw PCS magnetic signals, including extra replacement signals; length `N_MAG_SIGNAL` |
+| `constraint_measured` | Input of `rtgsfit()`: sensor-replaced measurements, `CONSTRAINT:REPLACEMENT @ mag_signal`, applied by the caller; length `N_CONSTRAINT` |
+| `mag_signal` | Raw PCS magnetic signals, including extra replacement signals; length `N_MAG_SIGNAL`. Python and PCS only: C never sees them |
 | `psi_plasma` | Plasma contribution before adding known coil and fitted passive flux |
 | `limiter_psi` | Candidate boundary flux on visible limiter points |
 | `work` | Static C workspace, reused on each call; not shared safely between simultaneous callers |

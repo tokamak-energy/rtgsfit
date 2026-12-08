@@ -39,8 +39,8 @@ def native_capture(analytic_preshot: Preshot) -> Capture:
     signals.mag_signal[-1] = 0.0
     signals.coil_signal[-1] = 0.0
     solver = Rtgsfit.build(analytic_preshot, BuildOptions(timing=True))
-    coils = signals.coil_current(analytic_preshot)
-    slices = [solver(signals.mag_signal[i], coils[i]) for i in range(len(signals.time))]
+    measured, coils = signals.constraint_measured(analytic_preshot), signals.coil_current(analytic_preshot)
+    slices = [solver(measured[i], coils[i]) for i in range(len(signals.time))]
     assert slices[0].status == 0
     assert slices[-1].status != 0
     return Capture(analytic_preshot, signals, slices, settings.json_text, "PCS logger", "test-logger-version")
@@ -204,6 +204,7 @@ def test_capture_written_before_postprocessing(
         "solver_checksum",
         "preshot_checksum",
         "preshot_value",
+        "constraint_measured",
         "coil_current",
         "extra_preshot",
     ],
@@ -217,8 +218,8 @@ def test_bad_captures_are_rejected(native_capture: Capture, tmp_path: Path, chan
             file.setncattr(change, 0)
         elif change == "preshot_value":
             file["PRESHOT/INFO/SOURCE"][...] = "modified"
-        elif change == "coil_current":
-            file["INPUT/coil_current"][0, 0] += 100.0
+        elif change in ("constraint_measured", "coil_current"):
+            file[f"INPUT/{change}"][0, 0] += 100.0
         else:
             file["PRESHOT/GRID"].createVariable("unexpected", "float64")[...] = 1.0
     with pytest.raises(ValueError):

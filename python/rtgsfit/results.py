@@ -93,7 +93,7 @@ def collect_results(
     def xpt(name: str) -> np.ndarray:
         return np.where(xpt_valid, stack(name), np.nan)
 
-    measured, reconstructed = stack("constraint_measured"), stack("constraint_reconstructed")
+    measured, reconstructed = signals.constraint_measured(preshot)[:n_time], stack("constraint_reconstructed")
     groups = {"FLUX_LOOP": slice(0, n_loop), "BP_PROBE": slice(n_loop, n_loop + n_probe),
               "ROGOWSKI": slice(n_loop + n_probe, sizes["N_CONSTRAINT"])}  # fmt: skip
     constraints: dict[str, Any] = {

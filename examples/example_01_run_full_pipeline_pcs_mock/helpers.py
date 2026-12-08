@@ -296,8 +296,8 @@ def plot_coil_greens(preshot: Preshot) -> Figure:
 
 
 def plot_signals(signals: Signals, preshot: Preshot) -> Figure:
-    """The inputs of `rtgsfit()`: `mag_signal` grouped by signal type, the Rogowski constraints that sensor replacement
-    makes from `mag_signal`, and the PF coil currents."""
+    """The PCS inputs: `mag_signal` grouped by signal type, the Rogowski rows of `constraint_measured` that sensor
+    replacement makes from `mag_signal`, and the PF coil currents."""
     names = np.asarray(preshot["CONSTRAINT:MAG_SIGNALS"]).astype(str)
     time_ms = signals.time * 1e3
     groups = {
@@ -317,7 +317,7 @@ def plot_signals(signals: Signals, preshot: Preshot) -> Figure:
     ax = axes[1, 1]
     constraint_names = np.asarray(preshot["CONSTRAINT:NAMES"]).astype(str)
     rows = np.flatnonzero(np.char.startswith(constraint_names, "I_ROG_"))
-    lines = ax.plot(time_ms, signals.mag_signal @ preshot["CONSTRAINT:REPLACEMENT"][rows].T * 1e-3, lw=0.8)
+    lines = ax.plot(time_ms, signals.constraint_measured(preshot)[:, rows] * 1e-3, lw=0.8)
     ax.legend(lines, [_short_name(name) for name in constraint_names[rows]], ncol=2, fontsize="small")
     ax.set(title=f"Rogowski constraints ({len(rows)})\n= CONSTRAINT:REPLACEMENT mag_signal", ylabel="I [kA]")
 

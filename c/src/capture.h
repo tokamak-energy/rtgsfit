@@ -29,7 +29,7 @@ struct rtgsfit_capture_variable
 };
 
 /*
- * Write an rtgsfit-capture-3 NetCDF-4 file atomically. Dimensions and the complete preshot come
+ * Write an rtgsfit-capture-4 NetCDF-4 file atomically. Dimensions and the complete preshot come
  * from librtgsfit. Pass INFO_SETTINGS (preshot.h) as settings_json if PCS used the preshot settings
  * unchanged. Each entry in `variables` describes one contiguous buffer, not one time slice:
  * INPUT and OUTPUT refer to the solver; both are read-only inputs here. See "Calling the writer

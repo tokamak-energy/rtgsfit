@@ -303,8 +303,8 @@ static int32_t compute_total_psi(const double coil_current[],
     return RTGSFIT_OK;
 }
 
-int32_t rtgsfit(const double mag_signal[],
-                const int32_t n_mag_signal,
+int32_t rtgsfit(const double constraint_measured[],
+                const int32_t n_constraint_measured,
                 const double coil_current[],
                 const int32_t n_coil_current,
                 double psi_norm[],
@@ -317,8 +317,6 @@ int32_t rtgsfit(const double mag_signal[],
                 const int32_t n_j_phi,
                 double fit_dof[],
                 const int32_t n_fit_dof,
-                double constraint_measured[],
-                const int32_t n_constraint_measured,
                 double constraint_reconstructed[],
                 const int32_t n_constraint_reconstructed,
                 double xpt_r[],
@@ -344,26 +342,24 @@ int32_t rtgsfit(const double mag_signal[],
     const uint64_t start_total_ns = timing_now_ns();
     uint64_t start_ns = start_total_ns;
 
-    RTGSFIT_CHECK_SIZE(n_mag_signal, N_MAG_SIGNAL);
+    RTGSFIT_CHECK_SIZE(n_constraint_measured, N_CONSTRAINT);
     RTGSFIT_CHECK_SIZE(n_coil_current, N_COIL);
     RTGSFIT_CHECK_SIZE(n_psi_norm, N_GRID);
     RTGSFIT_CHECK_SIZE(n_mask, N_GRID);
     RTGSFIT_CHECK_SIZE(n_psi, N_GRID);
     RTGSFIT_CHECK_SIZE(n_j_phi, N_GRID);
     RTGSFIT_CHECK_SIZE(n_fit_dof, N_FIT_DOF);
-    RTGSFIT_CHECK_SIZE(n_constraint_measured, N_CONSTRAINT);
     RTGSFIT_CHECK_SIZE(n_constraint_reconstructed, N_CONSTRAINT);
     RTGSFIT_CHECK_SIZE(n_xpt_r, N_XPT_MAX);
     RTGSFIT_CHECK_SIZE(n_xpt_z, N_XPT_MAX);
     RTGSFIT_CHECK_SIZE(n_xpt_psi, N_XPT_MAX);
-    RTGSFIT_CHECK_ARRAY(mag_signal, n_mag_signal);
+    RTGSFIT_CHECK_ARRAY(constraint_measured, n_constraint_measured);
     RTGSFIT_CHECK_ARRAY(coil_current, n_coil_current);
     RTGSFIT_CHECK_ARRAY(psi_norm, n_psi_norm);
     RTGSFIT_CHECK_ARRAY(mask, n_mask);
     RTGSFIT_CHECK_ARRAY(psi, n_psi);
     RTGSFIT_CHECK_ARRAY(j_phi, n_j_phi);
     RTGSFIT_CHECK_ARRAY(fit_dof, n_fit_dof);
-    RTGSFIT_CHECK_ARRAY(constraint_measured, n_constraint_measured);
     RTGSFIT_CHECK_ARRAY(constraint_reconstructed, n_constraint_reconstructed);
     RTGSFIT_CHECK_ARRAY(xpt_r, n_xpt_r);
     RTGSFIT_CHECK_ARRAY(xpt_z, n_xpt_z);
@@ -388,18 +384,14 @@ int32_t rtgsfit(const double mag_signal[],
     *lapack_info = 0;
 
     /* 1. Constraints and fit_target. */
-    status = measurement_processing_prepare(mag_signal,
-                                            n_mag_signal,
+    status = measurement_processing_prepare(constraint_measured,
+                                            n_constraint_measured,
                                             coil_current,
                                             n_coil_current,
-                                            CONSTRAINT_REPLACEMENT,
-                                            N_CONSTRAINT * N_MAG_SIGNAL,
                                             CONSTRAINT_G_COIL,
                                             N_CONSTRAINT * N_COIL,
                                             FIT_WEIGHT,
                                             N_FIT_TARGET,
-                                            constraint_measured,
-                                            n_constraint_measured,
                                             workspace.constraint_coil,
                                             N_CONSTRAINT,
                                             workspace.fit_target,

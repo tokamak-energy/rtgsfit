@@ -25,7 +25,7 @@ from rtgsfit.results import Results
 from rtgsfit.results import collect_results
 from rtgsfit.settings import parse_settings
 
-SCHEMA = "rtgsfit-capture-3"
+SCHEMA = "rtgsfit-capture-4"
 Spec = tuple[str, tuple[str, ...]]
 OUTPUTS: dict[str, Spec] = {
     "status": ("int32", ()),
@@ -34,7 +34,6 @@ OUTPUTS: dict[str, Spec] = {
     "mask": ("int32", ("N_Z", "N_R")),
     "j_phi": ("float64", ("N_Z", "N_R")),
     "fit_dof": ("float64", ("N_FIT_DOF",)),
-    "constraint_measured": ("float64", ("N_CONSTRAINT",)),
     "constraint_reconstructed": ("float64", ("N_CONSTRAINT",)),
     "xpt_r": ("float64", ("N_XPT_MAX",)),
     "xpt_z": ("float64", ("N_XPT_MAX",)),
@@ -55,6 +54,7 @@ OUTPUTS: dict[str, Spec] = {
 INPUTS: dict[str, Spec] = {
     "time": ("float64", ("N_TIME",)),
     "mag_signal": ("float64", ("N_TIME", "N_MAG_SIGNAL")),
+    "constraint_measured": ("float64", ("N_TIME", "N_CONSTRAINT")),
     "coil_signal": ("float64", ("N_TIME", "N_COIL_SIGNAL")),
     "coil_current": ("float64", ("N_TIME", "N_COIL")),
 }
@@ -186,6 +186,20 @@ def _read_variable(group: Any, name: str, spec: Spec, sizes: dict[str, int]) -> 
     return np.asarray(value, dtype=dtype)
 
 
+def _check_mapping(actual: np.ndarray, signal: np.ndarray, matrix: np.ndarray, message: str) -> None:
+    """Check `actual == signal @ matrix` to rounding: the PCS may sum the terms in another order.
+
+    The tolerance scales with `|signal| @ |matrix|`, not with the result, as rows such as DIVPSRT are differences of
+    large terms. NaN must be in the same places.
+    """
+    expected = signal @ matrix
+    tolerance = 1e-12 * (np.abs(signal) @ np.abs(matrix))
+    same_nan = np.isnan(actual) == np.isnan(expected)
+    close = np.isnan(expected) | (np.abs(actual - expected) <= tolerance)
+    if not (same_nan.all() and close.all()):
+        raise ValueError(f"capture {message}")
+
+
 def write_capture(path: str | Path, capture: Capture, library_path: str | Path | None = None) -> Path:
     """Write a NetCDF-4 capture with the shared C writer used by replay and PCS."""
     capture.validate()
@@ -223,9 +237,10 @@ def write_capture(path: str | Path, capture: Capture, library_path: str | Path |
 
     variables: list[tuple[str, str, str, tuple[str, ...], Any]] = []
     for name, (_, dims) in INPUTS.items():
-        value = (
-            capture.signals.coil_current(capture.preshot) if name == "coil_current" else getattr(capture.signals, name)
-        )
+        if name in ("constraint_measured", "coil_current"):
+            value = getattr(capture.signals, name)(capture.preshot)
+        else:
+            value = getattr(capture.signals, name)
         variables.append(("INPUT", name, "float64", dims, value))
     for name, (dtype, dims) in OUTPUTS.items():
         shape = (len(capture.slices), *(sizes[dim] for dim in dims))
@@ -331,6 +346,10 @@ def read_capture(path: str | Path) -> Capture:
             raise ValueError("capture preshot checksum does not match the embedded preshot")
         values = {name: _read_variable(dataset["INPUT"], name, spec, sizes) for name, spec in INPUTS.items()}
         signals = Signals(time=values["time"], mag_signal=values["mag_signal"], coil_signal=values["coil_signal"])
+        _check_mapping(
+            values["constraint_measured"], signals.mag_signal, np.asarray(preshot["CONSTRAINT:REPLACEMENT"]).T,
+            "constraint_measured does not match CONSTRAINT:REPLACEMENT @ mag_signal",
+        )  # fmt: skip
         if not np.allclose(values["coil_current"], signals.coil_current(preshot), rtol=1e-12, atol=0.0, equal_nan=True):
             raise ValueError("capture coil_current does not match coil_signal @ COIL:MATRIX")
         outputs = {

@@ -25,6 +25,7 @@ from rtgsfit.library import STATUS_FLAGS
 from rtgsfit.library import Rtgsfit
 from rtgsfit.preshot import Preshot
 from rtgsfit.preshot import PreshotInputs
+from rtgsfit.preshot import SensorReplacement
 from rtgsfit.preshot import assemble_preshot
 from rtgsfit.replay import read_preshot
 from rtgsfit.replay import read_signals
@@ -237,11 +238,26 @@ def test_zero_current_matches_v1(analytic_preshot: Preshot) -> None:
 def test_wrong_input_shape_is_rejected(analytic_preshot: Preshot) -> None:
     """A 2D array with the right length but no data must not reach C, which trusts the lengths."""
     rtgsfit = Rtgsfit.build(analytic_preshot)
-    n_mag_signal, n_coil = analytic_preshot.sizes["N_MAG_SIGNAL"], analytic_preshot.sizes["N_COIL"]
+    n_constraint, n_coil = analytic_preshot.sizes["N_CONSTRAINT"], analytic_preshot.sizes["N_COIL"]
     with pytest.raises(ValueError, match="shape"):
-        rtgsfit(np.empty((n_mag_signal, 0)), np.zeros(n_coil))
+        rtgsfit(np.empty((n_constraint, 0)), np.zeros(n_coil))
     with pytest.raises(ValueError, match="shape"):
-        rtgsfit(np.zeros(n_mag_signal), np.zeros(n_coil + 1))
+        rtgsfit(np.zeros(n_constraint), np.zeros(n_coil + 1))
+
+
+def test_constraint_measured_applies_sensor_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The caller applies CONSTRAINT:REPLACEMENT before rtgsfit(): constraint_measured = REPLACEMENT @ mag_signal."""
+
+    def replace_first(inputs: PreshotInputs) -> Preshot:
+        first, second, third = inputs.constraint_names[:3]
+        replacement = SensorReplacement(first, (second, third), (0.5, 0.5))
+        return assemble_preshot(replace(inputs, sensor_replacements=[replacement]))
+
+    monkeypatch.setattr(analytic, "assemble_preshot", replace_first)
+    preshot = read_preshot(load_settings("analytic").copy_with({"analytic/grid/n_r": 9, "analytic/grid/n_z": 17}))
+    mag_signal = np.arange(1.0, preshot.sizes["N_MAG_SIGNAL"] + 1.0)
+    signals = Signals(np.zeros(1), mag_signal[np.newaxis], np.zeros((1, len(preshot["COIL:COIL_SIGNALS"]))))
+    assert_array_equal(signals.constraint_measured(preshot), [[0.5 * (1.0 + 2.0), *mag_signal]])
 
 
 def test_coil_matrix_is_stored_as_matlab_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
