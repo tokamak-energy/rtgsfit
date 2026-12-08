@@ -37,7 +37,7 @@ is running:
 |---|---|---|
 | Language | Python (`python/rtgsfit`) | C (`c/src`) |
 | Inputs | Machine description, sensor geometry, settings | `constraint_measured`, `coil_current`, last `psi_norm` and `mask` |
-| Work | Greens functions, LU factors of the Grad-Shafranov operator, weighted response matrices, ... | One least-squares fit, one Poisson solve, null and boundary search |
+| Work | Greens functions, the Grad-Shafranov operator, weighted response matrices, ... | One least-squares fit, one Poisson solve, null and boundary search |
 | Output | The preshot: `PRESHOT.*` in MDSplus, compiled into C as constants | The equilibrium of this cycle |
 | Allocation | Any | None: all memory is static |
 
@@ -242,11 +242,26 @@ The solve uses free-boundary conditions (psi produced by `j_phi` alone). Followi
    `EDGE:G_EDGE` turns that into the true `psi_plasma` on the edge.
 3. Solve again with that Dirichlet boundary condition.
 
-The finite-difference matrix (5-point stencil, identity rows on the edge, scaled by `d_z²`) is
-LU-factorised at preshot, `P A = L U`. Its factors are banded with bandwidth `N_R`, so they are
-stored compactly as `POISSON:LOWER_BAND [N_GRID, N_R]`, `POISSON:UPPER_BAND [N_GRID, N_R + 2]`
-(column 0 is `1 / diag(U)`) and `POISSON:PERMUTATION`. Each solve is two banded triangular
-solves. The C call forms `poisson_rhs = -POISSON_RHS_SCALE * j_phi`, where
+The finite-difference operator (5-point stencil, identity rows on the edge, scaled by `d_z²`) has
+interior rows
+
+    psi[i_z+1, i_r] + psi[i_z-1, i_r] + R_PLUS psi[i_z, i_r+1] + R_MINUS psi[i_z, i_r-1]
+        - (2 + R_PLUS + R_MINUS) psi[i_z, i_r]
+
+with `R_PLUS = (d_z/d_r)² R / (R + d_r/2)` and `R_MINUS = (d_z/d_r)² R / (R - d_r/2)`, stored as
+`POISSON:R_PLUS` and `POISSON:R_MINUS` [N_R] (the analytic test's Laplacian has both `(d_z/d_r)²`).
+They don't depend on Z, so a discrete sine transform in Z separates the interior into `N_Z - 2`
+independent tridiagonal systems in R, one per mode. A fixed-boundary solve (PR #103, PR #105):
+
+1. moves the edge values to the right-hand side;
+2. transforms in Z, a matrix product with the [N_Z - 2, N_Z - 2] sine table;
+3. solves each mode's tridiagonal system with the Thomas algorithm, which needs no pivoting because
+   the systems are strictly diagonally dominant;
+4. transforms back; the inverse transform is the same table times `2 / (N_Z - 1)`.
+
+The sine table and the Thomas pivots depend only on the grid and the stencil.
+`c/src/poisson_tables.c` computes them when the preshot is compiled into C, so they are not
+stored in MDSplus. The C call forms `poisson_rhs = -POISSON_RHS_SCALE * j_phi`, where
 
     POISSON_RHS_SCALE = 2 pi mu0 R d_z²                 (all newly built cases)
 
@@ -397,7 +412,7 @@ constant `<GROUP>_<NODE>`.
 | `GRID` | Grid, fixed allowed-plasma mask, coil and passive Greens functions on the grid |
 | `EDGE` | Edge points, and the edge Greens function for the free-boundary condition |
 | `LIMITER` | Limiter points and their interpolation stencils |
-| `POISSON` | LU factors of the discrete Grad-Shafranov operator |
+| `POISSON` | Right-hand-side scale and stencil coefficients of the discrete Grad-Shafranov operator |
 | `CONSTRAINT` | Sensor replacement and coil Greens functions of the constraints |
 | `FIT` | Weights and weighted response matrices of the least-squares problem |
 | `SETTINGS` | `XPT_FRACTION`, `TOLERANCE`, `IP_MIN` |
@@ -406,7 +421,7 @@ constant `<GROUP>_<NODE>`.
 | `INFO` | Archived settings (JSON for new builds) and the reader that made the preshot |
 
 Machine-specific readers provide only the physics (`preshot.PreshotInputs`: Greens functions,
-weights, geometry); `preshot.assemble_preshot()` derives everything else (LU factors, weighted
+weights, geometry); `preshot.assemble_preshot()` derives everything else (Poisson stencil, weighted
 matrices, interpolation stencils, ...) in one place, and `Preshot` checks every node against the
 data dictionary and every size relation (the same relations as the `_Static_assert`s in
 `c/src/preshot.h`).
@@ -459,6 +474,12 @@ Earlier private builds are in pulse 52014922: `RUN19` was written by an early v1
 `RUN21` by an earlier v2 that lacks the required units metadata, and `RUN22` matches `PRESHOT04` but
 for its archived settings and round-off (about 3e-16) in the Poisson LU factors, so its C checksum
 differs. v1 and v2 trees are not interchangeable (the node names changed, section 11).
+
+All of these runs store the Poisson operator as banded LU factors (`POISSON:LOWER_BAND`, `UPPER_BAND`
+and `PERMUTATION`), from before the sine-transform solver (section 4.5). Python still reads them:
+`Preshot.from_nested` recovers `POISSON:R_PLUS` and `R_MINUS` after checking which operator the LU
+factors reproduce. The C generator, and so the PCS, needs `R_PLUS` and `R_MINUS` in MDSplus, so
+publish a rebuilt run before compiling this version from MDSplus.
 
 ## 6. The C library
 
@@ -588,8 +609,11 @@ x86 workstation (one OpenBLAS thread):
 
 | Case | Grid | `rtgsfit()` total | Poisson solve |
 |---|---|---|---|
-| ST40 | 33 × 65 | 0.76 ms | 0.39 ms |
-| FreeGSNKE MAST-U-like | 65 × 129 | 5.5 ms | |
+| ST40 | 33 × 65 | 0.57 ms | 0.14 ms |
+| FreeGSNKE MAST-U-like | 65 × 129 | 4.9 ms | 1.1 ms |
+
+The sine-transform Poisson solve (section 4.5) is 2.6 and 2.9 times faster on these grids than the
+banded LU solve it replaced (0.38 and 3.1 ms on the same host).
 
 ### 6.5 Real-time properties
 
@@ -976,7 +1000,7 @@ capture = read_capture("c/cache/analytic.nc")
 results = capture.to_results()  # no solver, compiler or database access
 ```
 
-#### Logger contract (`rtgsfit-capture-4`)
+#### Logger contract (`rtgsfit-capture-5`)
 
 Use **NetCDF-4**, not the old classic-format v1 file. The shared C writer is `c/src/capture.c`,
 declared in `c/src/capture.h`; replay calls it through ctypes, and a PCS logger can call the same
@@ -988,7 +1012,7 @@ Root attributes:
 
 | Attribute | Value |
 |---|---|
-| `schema` | `rtgsfit-capture-4` |
+| `schema` | `rtgsfit-capture-5` |
 | `flux_convention` | `native` |
 | `settings_json` | Effective RT-GSFit JSON settings |
 | `preshot_source` | Original preshot provenance |
@@ -1260,7 +1284,7 @@ v1 is the code released up to v0.1.2; v2 is release v0.2.0 onwards.
 | `LIMIT_R`, `LIMIT_Z` | `LIMITER:R`, `LIMITER:Z` |
 | `LIMIT_IDX`, `LIMIT_WEIGHT` / `LIMIT_W` | `LIMITER:GRID_INDEX`, `LIMITER:GRID_WEIGHT` |
 | `R_MU0_DZ2` | `POISSON:RHS_SCALE` |
-| `LOWER_BAND`, `UPPER_BAND`, `PERM_IDX` | `POISSON:LOWER_BAND`, `POISSON:UPPER_BAND`, `POISSON:PERMUTATION` |
+| `LOWER_BAND`, `UPPER_BAND`, `PERM_IDX` | `POISSON:R_PLUS`, `POISSON:R_MINUS` (the stencil; section 11.5) |
 | `SENS_NAMES` | `CONSTRAINT:MAG_SIGNALS` |
 | `SENSOR_REPLACEMENT_MATRIX` / `SENS_REP_MAT` | `CONSTRAINT:REPLACEMENT` |
 | `G_MEAS_COIL` / `GREENS.MEAS_COIL` | `CONSTRAINT:G_COIL` |
@@ -1377,6 +1401,13 @@ row-major with `y = M x` (section 11.2). It is not migrated either: `PRESHOT09`,
 rewritten as `PRESHOT12`, `PRESHOT13` and `PRESHOT14`, with only this node changed. The solver checksums are
 unchanged, because the C library does not use the coil matrix.
 
+The Poisson LU factors `POISSON:LOWER_BAND`, `UPPER_BAND` and `PERMUTATION` become the stencil
+coefficients `POISSON:R_PLUS` and `R_MINUS` (section 4.5); the solver computes its tables from them
+when the preshot is compiled. Python migrates a preshot with LU factors by checking which operator
+(Grad-Shafranov or Laplacian) they reproduce, and rejects it if neither matches. The C generator does
+not migrate, so the PCS needs a rebuilt preshot run. Captures (`rtgsfit-capture-5`) embed the new
+nodes; earlier captures are rejected.
+
 Old result archives are not silently relabelled: their coefficient and native analytic flux
 conventions differ. Reprocess a complete capture or explicitly convert those conventions.
 Regenerate the external RTGSFIT CSV before writing the new result schema; the writer checks
@@ -1384,11 +1415,6 @@ that it matches. No legacy nodes are deleted automatically.
 
 ## 12. Future work
 
-* **Faster Poisson solver** (PR #105): a sine transform in Z and a tridiagonal solve per mode in R,
-  storing three small stencil arrays instead of the banded LU factors. It would roughly halve the
-  ST40 call time, make the preshot `POISSON` group 100 times smaller, and remove the dense LU
-  factorisation that dominates preshot time on large grids (15 s for 65 × 129). It changes the
-  `PRESHOT.POISSON` nodes, so it needs a new preshot run.
 * More plasma degrees of freedom (higher-order p' and FF'), and other constraints (MSE, pressure).
 * Gaps and the boundary outline in C, if the PCS needs them.
 

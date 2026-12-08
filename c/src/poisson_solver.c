@@ -16,86 +16,23 @@ static int32_t operator_check(const struct poisson_operator *op)
     {
         return status;
     }
-    const int32_t n_grid = grid_n_grid(&op->grid);
+    const int32_t n_mode = op->grid.n_z - 2;
+    const int32_t n_inner = op->grid.n_r - 2;
     const int32_t n_edge = grid_n_edge(&op->grid);
-    RTGSFIT_CHECK_SIZE(op->n_lower_band, (int64_t)n_grid * op->grid.n_r);
-    RTGSFIT_CHECK_SIZE(op->n_upper_band, (int64_t)n_grid * (op->grid.n_r + 2));
-    RTGSFIT_CHECK_SIZE(op->n_permutation, n_grid);
+    RTGSFIT_CHECK_SIZE(op->n_r_plus, op->grid.n_r);
+    RTGSFIT_CHECK_SIZE(op->n_r_minus, op->grid.n_r);
+    RTGSFIT_CHECK_SIZE(op->n_sine, (int64_t)n_mode * n_mode);
+    RTGSFIT_CHECK_SIZE(op->n_inv_pivot, (int64_t)n_inner * n_mode);
+    RTGSFIT_CHECK_SIZE(op->n_upper, (int64_t)n_inner * n_mode);
     RTGSFIT_CHECK_SIZE(op->n_edge_inv_mu0_r, n_edge);
     RTGSFIT_CHECK_SIZE(op->n_edge_g_edge, (int64_t)n_edge * n_edge);
-    RTGSFIT_CHECK_ARRAY(op->lower_band, op->n_lower_band);
-    RTGSFIT_CHECK_ARRAY(op->upper_band, op->n_upper_band);
-    RTGSFIT_CHECK_ARRAY(op->permutation, op->n_permutation);
+    RTGSFIT_CHECK_ARRAY(op->r_plus, op->n_r_plus);
+    RTGSFIT_CHECK_ARRAY(op->r_minus, op->n_r_minus);
+    RTGSFIT_CHECK_ARRAY(op->sine, op->n_sine);
+    RTGSFIT_CHECK_ARRAY(op->inv_pivot, op->n_inv_pivot);
+    RTGSFIT_CHECK_ARRAY(op->upper, op->n_upper);
     RTGSFIT_CHECK_ARRAY(op->edge_inv_mu0_r, op->n_edge_inv_mu0_r);
     RTGSFIT_CHECK_ARRAY(op->edge_g_edge, op->n_edge_g_edge);
-    return RTGSFIT_OK;
-}
-
-/* Forward substitution with the unit lower-triangular factor L. */
-static int32_t solve_lower(const struct poisson_operator *op,
-                           const double b[],
-                           const int32_t n_b,
-                           double x[],
-                           const int32_t n_x)
-{
-    const int32_t n_r = op->grid.n_r;
-    const int32_t n_grid = grid_n_grid(&op->grid);
-    RTGSFIT_CHECK_SIZE(n_b, n_grid);
-    RTGSFIT_CHECK_SIZE(n_x, n_grid);
-    RTGSFIT_CHECK_ARRAY(b, n_b);
-    RTGSFIT_CHECK_ARRAY(x, n_x);
-
-    /* The first and last n_r rows (the bottom and top edges) are identity rows. */
-    for (int32_t i = 0; i < n_r; i++)
-    {
-        x[i] = b[i];
-        x[n_grid - n_r + i] = b[n_grid - n_r + i];
-    }
-    for (int32_t i = n_r; i < n_grid - n_r; i++)
-    {
-        const double *band = &op->lower_band[(size_t)i * n_r];
-        double sum = 0.0;
-        for (int32_t j = 0; j < n_r; j++)
-        {
-            sum += band[j] * x[i - n_r + j];
-        }
-        x[i] = b[i] - sum;
-    }
-    return RTGSFIT_OK;
-}
-
-/* Back substitution with the upper-triangular factor U. */
-static int32_t solve_upper(const struct poisson_operator *op,
-                           const double b[],
-                           const int32_t n_b,
-                           double x[],
-                           const int32_t n_x)
-{
-    const int32_t n_r = op->grid.n_r;
-    const int32_t n_band = n_r + 2;
-    const int32_t n_grid = grid_n_grid(&op->grid);
-    RTGSFIT_CHECK_SIZE(n_b, n_grid);
-    RTGSFIT_CHECK_SIZE(n_x, n_grid);
-    RTGSFIT_CHECK_ARRAY(b, n_b);
-    RTGSFIT_CHECK_ARRAY(x, n_x);
-
-    for (int32_t i = 0; i < n_r; i++)
-    {
-        x[i] = b[i];
-        x[n_grid - n_r + i] = b[n_grid - n_r + i];
-    }
-    for (int32_t i = n_grid - n_r - 1; i >= n_r; i--)
-    {
-        const double *band = &op->upper_band[(size_t)i * n_band];
-        /* The last super-diagonal of the last interior row would point one past the grid. */
-        const int32_t j_end = (i + n_band <= n_grid) ? n_band : n_grid - i;
-        double sum = 0.0;
-        for (int32_t j = 1; j < j_end; j++)
-        {
-            sum += band[j] * x[i + j];
-        }
-        x[i] = (b[i] - sum) * band[0];
-    }
     return RTGSFIT_OK;
 }
 
@@ -107,12 +44,16 @@ int32_t poisson_solve_fixed_boundary(const struct poisson_operator *op,
                                      double work[],
                                      const int32_t n_work)
 {
-    int32_t status = operator_check(op);
+    const int32_t status = operator_check(op);
     if (status != RTGSFIT_OK)
     {
         return status;
     }
+    const int32_t n_r = op->grid.n_r;
+    const int32_t n_z = op->grid.n_z;
     const int32_t n_grid = grid_n_grid(&op->grid);
+    const int32_t n_mode = n_z - 2;
+    const int32_t n_inner = n_r - 2;
     RTGSFIT_CHECK_SIZE(n_rhs, n_grid);
     RTGSFIT_CHECK_SIZE(n_psi, n_grid);
     RTGSFIT_CHECK_MIN_SIZE(n_work, n_grid);
@@ -120,23 +61,84 @@ int32_t poisson_solve_fixed_boundary(const struct poisson_operator *op,
     RTGSFIT_CHECK_ARRAY(psi, n_psi);
     RTGSFIT_CHECK_ARRAY(work, n_work);
 
-    for (int32_t i = 0; i < n_grid; i++)
+    /* The edge rows are identity rows: the edge of rhs is the edge of psi. */
+    if (psi != rhs)
     {
-        if (op->permutation[i] < 0 || op->permutation[i] >= n_rhs)
+        memcpy(psi, rhs, sizeof(double) * (size_t)n_grid);
+    }
+    /* Move the known edge values to the right-hand side of the neighbouring interior equations. */
+    double *interior = &psi[grid_index(&op->grid, 1, 1)];
+    for (int32_t i_r = 1; i_r < n_r - 1; i_r++)
+    {
+        psi[grid_index(&op->grid, i_r, 1)] -= psi[grid_index(&op->grid, i_r, 0)];
+        psi[grid_index(&op->grid, i_r, n_z - 2)] -= psi[grid_index(&op->grid, i_r, n_z - 1)];
+    }
+    for (int32_t i_z = 1; i_z < n_z - 1; i_z++)
+    {
+        double *row = &psi[grid_index(&op->grid, 0, i_z)];
+        row[1] -= op->r_minus[1] * row[0];
+        row[n_r - 2] -= op->r_plus[n_r - 2] * row[n_r - 1];
+    }
+
+    /* Sine transform in Z: work[i][k] = sum_j interior[j][i] sine[j][k] (sine is symmetric). */
+    cblas_dgemm(CblasRowMajor,
+                CblasTrans,
+                CblasNoTrans,
+                n_inner,
+                n_mode,
+                n_mode,
+                1.0,
+                interior,
+                n_r,
+                op->sine,
+                n_mode,
+                0.0,
+                work,
+                n_mode);
+
+    /* The tridiagonal solve in R of every mode; the inner loops run over the modes. */
+    for (int32_t k = 0; k < n_mode; k++)
+    {
+        work[k] *= op->inv_pivot[k];
+    }
+    for (int32_t i = 1; i < n_inner; i++)
+    {
+        const double r_minus = op->r_minus[i + 1];
+        double *row = &work[(size_t)i * n_mode];
+        const double *previous = row - n_mode;
+        const double *inv_pivot = &op->inv_pivot[(size_t)i * n_mode];
+        for (int32_t k = 0; k < n_mode; k++)
         {
-            return RTGSFIT_ERR_ARGUMENT_SIZE;
+            row[k] = (row[k] - r_minus * previous[k]) * inv_pivot[k];
         }
     }
-    for (int32_t i = 0; i < n_grid; i++)
+    for (int32_t i = n_inner - 2; i >= 0; i--)
     {
-        psi[i] = rhs[op->permutation[i]];
+        double *row = &work[(size_t)i * n_mode];
+        const double *next = row + n_mode;
+        const double *upper = &op->upper[(size_t)i * n_mode];
+        for (int32_t k = 0; k < n_mode; k++)
+        {
+            row[k] -= upper[k] * next[k];
+        }
     }
-    status = solve_lower(op, psi, n_psi, work, n_grid);
-    if (status != RTGSFIT_OK)
-    {
-        return status;
-    }
-    return solve_upper(op, work, n_grid, psi, n_psi);
+
+    /* Inverse sine transform, sine^-1 = 2 / (n_z - 1) sine, into the interior of psi. */
+    cblas_dgemm(CblasRowMajor,
+                CblasNoTrans,
+                CblasTrans,
+                n_mode,
+                n_inner,
+                n_mode,
+                2.0 / (double)(n_z - 1),
+                op->sine,
+                n_mode,
+                work,
+                n_mode,
+                0.0,
+                interior,
+                n_r);
+    return RTGSFIT_OK;
 }
 
 /*
@@ -202,7 +204,7 @@ int32_t poisson_solve_free_boundary(const struct poisson_operator *op,
     RTGSFIT_CHECK_ARRAY(work, n_work);
 
     double *rhs_work = work;
-    double *lu_work = work + n_grid;
+    double *solve_work = work + n_grid;
     double *edge_d_psi_dn = work + 2 * n_grid;
     double *edge_psi = edge_d_psi_dn + n_edge;
 
@@ -213,7 +215,7 @@ int32_t poisson_solve_free_boundary(const struct poisson_operator *op,
     {
         return err;
     }
-    err = poisson_solve_fixed_boundary(op, rhs_work, n_grid, psi, n_grid, lu_work, n_grid);
+    err = poisson_solve_fixed_boundary(op, rhs_work, n_grid, psi, n_grid, solve_work, n_grid);
     if (err != RTGSFIT_OK)
     {
         return err;
@@ -252,5 +254,5 @@ int32_t poisson_solve_free_boundary(const struct poisson_operator *op,
     {
         return err;
     }
-    return poisson_solve_fixed_boundary(op, rhs_work, n_grid, psi, n_grid, lu_work, n_grid);
+    return poisson_solve_fixed_boundary(op, rhs_work, n_grid, psi, n_grid, solve_work, n_grid);
 }

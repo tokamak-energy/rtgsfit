@@ -224,7 +224,7 @@ def _modified(preshot: Preshot, key: str, value: object) -> dict:
         ("GRID:G_COIL", lambda value: value.astype(np.float32)),
         ("FIT:WEIGHT", lambda value: np.where(np.arange(len(value)) == 0, np.nan, value)),
         ("GRID:MASK_LIMITER", lambda value: value * 2),
-        ("POISSON:PERMUTATION", lambda value: np.zeros_like(value)),
+        ("POISSON:R_PLUS", lambda value: -value),
         ("LIMITER:GRID_INDEX", lambda value: value - 1_000_000),
         ("CONSTRAINT:NAMES", lambda value: value[::-1]),
     ],

@@ -16,6 +16,7 @@ import numpy as np
 from rtgsfit import data_dictionary as dd
 from rtgsfit.database_readers import PreshotReader
 from rtgsfit.preshot import LEGACY_FIT_GREENS
+from rtgsfit.preshot import LEGACY_POISSON_NODES
 from rtgsfit.preshot import LEGACY_PRESHOT_NAMES
 from rtgsfit.preshot import Preshot
 from rtgsfit.settings import Settings
@@ -39,7 +40,11 @@ def read_mdsplus_nodes(
     *,
     legacy_preshot: bool = False,
 ) -> dict[str, Any]:
-    """Read `nodes` of `\\RTGSFIT::TOP.<run_name>` into a nested dictionary."""
+    """Read `nodes` of `\\RTGSFIT::TOP.<run_name>` into a nested dictionary.
+
+    A preshot written before POISSON:R_PLUS, R_MINUS existed has the LU factors instead; those are
+    read so that `Preshot.from_nested` can migrate them.
+    """
     import mdsthin
 
     nested: dict[str, Any] = {}
@@ -55,7 +60,18 @@ def read_mdsplus_nodes(
                 node_path = ("PRESHOT", group, legacy_names.get((group, name), name))
             mds_path = ".".join(node_path[:-1]) + ":" + node_path[-1] if len(node_path) > 1 else node_path[0]
             path = f"\\{dd.TREE_NAME}::TOP.{run_name}.{mds_path}"
-            dd.nested_set(nested, node_path, _decode(connection.get(path).data()))
+            try:
+                value = connection.get(path).data()
+            except mdsthin.exceptions.TreeNNF:
+                if node_path[:2] != ("PRESHOT", "POISSON") or node_path[2] not in ("R_PLUS", "R_MINUS"):
+                    raise
+                if "LOWER_BAND" in nested.get("PRESHOT", {}).get("POISSON", {}):
+                    continue
+                for name in LEGACY_POISSON_NODES:
+                    legacy_path = f"\\{dd.TREE_NAME}::TOP.{run_name}.PRESHOT.POISSON:{name}"
+                    dd.nested_set(nested, ("PRESHOT", "POISSON", name), _decode(connection.get(legacy_path).data()))
+                continue
+            dd.nested_set(nested, node_path, _decode(value))
     return nested
 
 

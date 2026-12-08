@@ -2,8 +2,8 @@
 
 Real-time use needs `rtgsfit()` to be as fast as possible, so all the work that does not depend on
 the measurements is done here, before the pulse, and compiled into C as constants. That includes
-the Greens functions, the LU factors of the Grad-Shafranov operator and the weighted response
-matrices of the least-squares problem.
+the Greens functions, the coefficients of the discrete Grad-Shafranov operator and the weighted
+response matrices of the least-squares problem.
 
 A `Preshot` is a nested dictionary `GROUP -> NODE -> value` with exactly the nodes of
 `data_dictionary.PRESHOT_NODES`; it is stored in MDSplus at `PRESHOT.GROUP:NODE`. Database readers
@@ -21,7 +21,6 @@ from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
-import scipy.linalg
 
 from rtgsfit import data_dictionary as dd
 from rtgsfit.constants import MU_0
@@ -52,9 +51,14 @@ LEGACY_FIT_GREENS = {
 }
 
 
+# Preshots written before the sine-transform Poisson solver store the LU factors of the operator.
+LEGACY_POISSON_NODES = ("LOWER_BAND", "UPPER_BAND", "PERMUTATION")
+
+
 def migrate_legacy_preshot(groups: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Convert earlier preshot names/basis contracts without changing the original mapping."""
     groups = _migrate_legacy_names(groups)
+    groups = _migrate_legacy_poisson(groups)
     if not any(old_name in groups.get("FIT", {}) for old_name in LEGACY_FIT_GREENS.values()):
         return groups
     groups = {group: dict(nodes) for group, nodes in groups.items()}
@@ -91,6 +95,54 @@ def _migrate_legacy_names(groups: dict[str, dict[str, Any]]) -> dict[str, dict[s
         raise PreshotError(f"unknown legacy flux convention for source {source!r}")
     groups["INFO"]["MU0"] = MU_0
     groups["INFO"]["PSI_TO_WB"] = 2.0 * np.pi if source == "analytic" else 1.0
+    return groups
+
+
+def _migrate_legacy_poisson(groups: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Replace the LU factors of the Poisson operator by its stencil coefficients R_PLUS, R_MINUS.
+
+    The operator is identified by checking which candidate the LU factors reproduce, so a preshot
+    built with a different operator is rejected rather than silently changed.
+    """
+    poisson = groups.get("POISSON", {})
+    if not any(name in poisson for name in LEGACY_POISSON_NODES):
+        return groups
+    if not all(name in poisson for name in LEGACY_POISSON_NODES) or "R_PLUS" in poisson or "R_MINUS" in poisson:
+        raise PreshotError("ambiguous or incomplete Poisson operator in PRESHOT.POISSON")
+    grid_r = np.asarray(groups["GRID"]["R"], dtype=np.float64)
+    grid_z = np.asarray(groups["GRID"]["Z"], dtype=np.float64)
+    lower_band = np.asarray(poisson["LOWER_BAND"], dtype=np.float64)
+    upper_band = np.asarray(poisson["UPPER_BAND"], dtype=np.float64)
+    permutation = np.asarray(poisson["PERMUTATION"], dtype=np.int64)
+    n_r, n_grid = len(grid_r), len(grid_r) * len(grid_z)
+    if lower_band.shape != (n_grid, n_r) or upper_band.shape != (n_grid, n_r + 2) or permutation.shape != (n_grid,):
+        raise PreshotError("the legacy Poisson LU factors do not match the grid")
+
+    # L U x, with lower_band[i, k] = L[i, i - N_R + k] (unit diagonal not stored),
+    # upper_band[i, k] = U[i, i + k] and upper_band[i, 0] = 1 / U[i, i].
+    x = np.random.default_rng(0).standard_normal(n_grid)
+    x_padded = np.concatenate([x, np.zeros(n_r + 1)])
+    u_x = x / upper_band[:, 0]
+    for k in range(1, n_r + 2):
+        u_x += upper_band[:, k] * x_padded[k : k + n_grid]
+    u_x_padded = np.concatenate([np.zeros(n_r), u_x])
+    lu_x = u_x.copy()
+    for k in range(n_r):
+        lu_x += lower_band[:, k] * u_x_padded[k : k + n_grid]
+
+    operators: tuple[PoissonOperator, ...] = ("grad_shafranov", "laplacian")
+    for operator in operators:
+        r_plus, r_minus = poisson_stencil(grid_r, grid_z, operator)
+        a_x = poisson_apply(r_plus, r_minus, x.reshape(len(grid_z), n_r)).ravel()[permutation]
+        if np.max(np.abs(lu_x - a_x)) <= 1e-9 * np.max(np.abs(a_x)):
+            break
+    else:
+        raise PreshotError("the legacy Poisson LU factors do not match a supported operator; rebuild the preshot")
+    groups = {group: dict(nodes) for group, nodes in groups.items()}
+    for name in LEGACY_POISSON_NODES:
+        del groups["POISSON"][name]
+    groups["POISSON"]["R_PLUS"] = r_plus
+    groups["POISSON"]["R_MINUS"] = r_minus
     return groups
 
 
@@ -151,7 +203,6 @@ class Preshot:
     def symbolic_sizes(self) -> dict[str, int]:
         sizes = self.sizes
         sizes["N_INTERP"] = N_INTERP
-        sizes["N_R_PLUS_2"] = sizes["N_R"] + 2
         sizes["N_COIL_SIGNAL"] = len(self.groups["COIL"]["COIL_SIGNALS"])
         return sizes
 
@@ -206,9 +257,9 @@ class Preshot:
         index = self.groups["LIMITER"]["GRID_INDEX"]
         if index.min() < 0 or index.max() >= sizes["N_GRID"]:
             raise PreshotError("PRESHOT.LIMITER:GRID_INDEX is outside the grid")
-        permutation = self.groups["POISSON"]["PERMUTATION"]
-        if not np.array_equal(np.sort(permutation), np.arange(sizes["N_GRID"])):
-            raise PreshotError("PRESHOT.POISSON:PERMUTATION is not a permutation")
+        for name in ("R_PLUS", "R_MINUS"):
+            if not np.all(self.groups["POISSON"][name][1:-1] > 0.0):
+                raise PreshotError(f"PRESHOT.POISSON:{name} must be positive inside the grid")
         fit_target_names = self.groups["FIT"]["TARGET_NAMES"]
         if fit_target_names[: sizes["N_CONSTRAINT"]] != self.groups["CONSTRAINT"]["NAMES"]:
             raise PreshotError("the first N_CONSTRAINT PRESHOT.FIT:TARGET_NAMES must be PRESHOT.CONSTRAINT:NAMES")
@@ -310,81 +361,37 @@ def limiter_interpolation(
 PoissonOperator = Literal["grad_shafranov", "laplacian"]
 
 
-def poisson_matrix(grid_r: FloatArray, grid_z: FloatArray, operator: PoissonOperator) -> FloatArray:
-    """Dense matrix of the discrete Grad-Shafranov operator, scaled by `d_z**2`.
+def poisson_stencil(grid_r: FloatArray, grid_z: FloatArray, operator: PoissonOperator) -> tuple[FloatArray, FloatArray]:
+    """Radial coefficients `(R_PLUS, R_MINUS)` [N_R] of the discrete operator, scaled by `d_z**2`.
 
     Interior rows are eq. (45) of Moret et al., Fusion Eng. Des. 91 (2015) 1:
 
         psi[i_z+1, i_r] + psi[i_z-1, i_r] + a psi[i_z, i_r+1] + b psi[i_z, i_r-1] - (2 + a + b) psi[i_z, i_r]
 
-    with `a = (d_z/d_r)**2 R / (R + d_r/2)` and `b = (d_z/d_r)**2 R / (R - d_r/2)` for the
-    Grad-Shafranov operator Delta*, or `a = b = (d_z/d_r)**2` for the Laplacian (the large aspect
-    ratio limit used by the analytic test). Edge rows are identity rows: the edge values are set by
-    the free-boundary condition. Returned in Fortran order so that it can be factorised in place.
+    with `a = R_PLUS = (d_z/d_r)**2 R / (R + d_r/2)` and `b = R_MINUS = (d_z/d_r)**2 R / (R - d_r/2)`
+    for the Grad-Shafranov operator Delta*, or `a = b = (d_z/d_r)**2` for the Laplacian (the large
+    aspect ratio limit used by the analytic test). Edge rows are identity rows: the edge values are
+    set by the free-boundary condition, so the edge values of `a` and `b` are not used.
     """
-    n_r, n_z = len(grid_r), len(grid_z)
-    n_grid = n_r * n_z
     d_r, d_z = grid_r[1] - grid_r[0], grid_z[1] - grid_z[0]
     if operator == "grad_shafranov":
-        a = (d_z / d_r) ** 2 * grid_r / (grid_r + d_r / 2)
-        b = (d_z / d_r) ** 2 * grid_r / (grid_r - d_r / 2)
+        r_plus = (d_z / d_r) ** 2 * grid_r / (grid_r + d_r / 2)
+        r_minus = (d_z / d_r) ** 2 * grid_r / (grid_r - d_r / 2)
     elif operator == "laplacian":
-        a = np.full(n_r, (d_z / d_r) ** 2)
-        b = np.full(n_r, (d_z / d_r) ** 2)
+        r_plus = np.full(len(grid_r), (d_z / d_r) ** 2)
+        r_minus = np.full(len(grid_r), (d_z / d_r) ** 2)
     else:
         raise ValueError(f"unknown Poisson operator {operator!r}")
-    c = 2.0 + a + b
-
-    matrix = np.zeros((n_grid, n_grid), dtype=np.float64, order="F")
-    i_z, i_r = np.divmod(np.arange(n_grid), n_r)
-    interior = (i_z > 0) & (i_z < n_z - 1) & (i_r > 0) & (i_r < n_r - 1)
-    rows = np.flatnonzero(interior)
-    edge = np.flatnonzero(~interior)
-    matrix[edge, edge] = 1.0
-    matrix[rows, rows] = -c[i_r[rows]]
-    matrix[rows, rows + 1] = a[i_r[rows]]
-    matrix[rows, rows - 1] = b[i_r[rows]]
-    matrix[rows, rows + n_r] = 1.0
-    matrix[rows, rows - n_r] = 1.0
-    return matrix
+    return r_plus.astype(np.float64), r_minus.astype(np.float64)
 
 
-def poisson_lu_bands(matrix: FloatArray, n_r: int) -> tuple[FloatArray, FloatArray, IntArray]:
-    """Banded LU factors of `matrix` with partial pivoting, as used by `c/src/poisson_solver.c`.
-
-    Returns `(lower_band [N_GRID, N_R], upper_band [N_GRID, N_R + 2], permutation [N_GRID])` with
-
-    * `lower_band[i, k] = L[i, i - N_R + k]` (the unit diagonal of L is not stored);
-    * `upper_band[i, k] = U[i, i + k]`, except `upper_band[i, 0] = 1 / U[i, i]`;
-    * `(matrix[permutation])` = L U.
-
-    `matrix` is overwritten. Raises PreshotError if L or U do not fit in the bands.
-    """
-    n_grid = matrix.shape[0]
-    lu, pivots = scipy.linalg.lu_factor(matrix, overwrite_a=True, check_finite=False)
-    permutation = np.arange(n_grid)
-    for i, pivot in enumerate(pivots):
-        permutation[i], permutation[pivot] = permutation[pivot], permutation[i]
-
-    rows = np.arange(n_grid)[:, np.newaxis]
-    lower_columns = rows - n_r + np.arange(n_r)[np.newaxis, :]
-    upper_columns = rows + np.arange(n_r + 2)[np.newaxis, :]
-    lower_band = np.where(lower_columns >= 0, lu[rows, np.clip(lower_columns, 0, n_grid - 1)], 0.0)
-    upper_band = np.where(upper_columns < n_grid, lu[rows, np.clip(upper_columns, 0, n_grid - 1)], 0.0)
-
-    block = 512
-    for start in range(0, n_grid, block):
-        stop = min(start + block, n_grid)
-        part = lu[start:stop]
-        outside_lower = np.tril(part, start - n_r - 1)
-        outside_upper = np.triu(part, start + n_r + 2)
-        if np.any(outside_lower != 0.0) or np.any(outside_upper != 0.0):
-            raise PreshotError("the LU factors of the Poisson matrix do not fit in the bands")
-
-    if np.any(upper_band[:, 0] == 0.0):
-        raise PreshotError("the Poisson matrix is singular")
-    upper_band[:, 0] = 1.0 / upper_band[:, 0]
-    return lower_band, upper_band, permutation.astype(np.int32)
+def poisson_apply(r_plus: FloatArray, r_minus: FloatArray, psi: FloatArray) -> FloatArray:
+    """The operator of `poisson_stencil` applied to `psi` [N_Z, N_R]; edge rows are the identity."""
+    result = np.array(psi, dtype=np.float64)
+    inner = psi[1:-1, 1:-1]
+    a, b = r_plus[1:-1], r_minus[1:-1]
+    result[1:-1, 1:-1] = psi[2:, 1:-1] + psi[:-2, 1:-1] + a * psi[1:-1, 2:] + b * psi[1:-1, :-2] - (2 + a + b) * inner
+    return result
 
 
 @dataclass(frozen=True)
@@ -492,7 +499,7 @@ def assemble_preshot(inputs: PreshotInputs) -> Preshot:
     edge_r, edge_z = rectangle_points(grid_r, grid_z)
 
     limiter_index, limiter_weight = limiter_interpolation(grid_r, grid_z, inputs.limiter_r, inputs.limiter_z)
-    lower_band, upper_band, permutation = poisson_lu_bands(poisson_matrix(grid_r, grid_z, inputs.poisson_operator), n_r)
+    r_plus, r_minus = poisson_stencil(grid_r, grid_z, inputs.poisson_operator)
 
     n_constraint = len(inputs.constraint_names)
     n_passive = len(inputs.passive_names)
@@ -540,8 +547,7 @@ def assemble_preshot(inputs: PreshotInputs) -> Preshot:
             "GRID_INDEX": limiter_index, "GRID_WEIGHT": limiter_weight,
         },
         "POISSON": {
-            "RHS_SCALE": np.asarray(inputs.poisson_rhs_scale, dtype=f64), "LOWER_BAND": lower_band,
-            "UPPER_BAND": upper_band, "PERMUTATION": permutation,
+            "RHS_SCALE": np.asarray(inputs.poisson_rhs_scale, dtype=f64), "R_PLUS": r_plus, "R_MINUS": r_minus,
         },
         "CONSTRAINT": {
             "NAMES": list(inputs.constraint_names),

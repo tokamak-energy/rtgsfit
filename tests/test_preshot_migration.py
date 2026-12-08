@@ -9,13 +9,19 @@ from typing import Any
 
 import numpy as np
 import pytest
+import scipy.linalg
 from rtgsfit import data_dictionary as dd
 from rtgsfit.constants import MU_0
 from rtgsfit.database_readers.rtgsfit_mdsplus import RtgsfitMdsplusReader
+from rtgsfit.database_readers.rtgsfit_mdsplus import read_mdsplus_nodes
 from rtgsfit.preshot import LEGACY_FIT_GREENS
+from rtgsfit.preshot import LEGACY_POISSON_NODES
 from rtgsfit.preshot import LEGACY_PRESHOT_NAMES
 from rtgsfit.preshot import Preshot
 from rtgsfit.preshot import PreshotError
+from rtgsfit.preshot import migrate_legacy_preshot
+from rtgsfit.preshot import poisson_apply
+from rtgsfit.preshot import poisson_stencil
 from rtgsfit.settings import load_settings
 
 
@@ -145,3 +151,83 @@ def test_legacy_thin_reader_requests_only_original_nodes(
     })  # fmt: skip
     actual = RtgsfitMdsplusReader().read_preshot(settings)
     assert actual.content_hash() == Preshot.from_nested(old).content_hash()
+
+
+def legacy_lu_bands(r_plus: np.ndarray, r_minus: np.ndarray, n_z: int) -> dict[str, np.ndarray]:
+    """POISSON nodes of a preshot written before R_PLUS, R_MINUS: the banded LU factors of the operator."""
+    n_r = len(r_plus)
+    n_grid = n_r * n_z
+    matrix = np.column_stack(
+        [poisson_apply(r_plus, r_minus, column.reshape(n_z, n_r)).ravel() for column in np.eye(n_grid)]
+    )
+    lu, pivots = scipy.linalg.lu_factor(matrix)
+    permutation = np.arange(n_grid)
+    for i, pivot in enumerate(pivots):
+        permutation[i], permutation[pivot] = permutation[pivot], permutation[i]
+    rows = np.arange(n_grid)[:, np.newaxis]
+    lower_columns = rows - n_r + np.arange(n_r)
+    upper_columns = rows + np.arange(n_r + 2)
+    lower_band = np.where(lower_columns >= 0, lu[rows, np.clip(lower_columns, 0, n_grid - 1)], 0.0)
+    upper_band = np.where(upper_columns < n_grid, lu[rows, np.clip(upper_columns, 0, n_grid - 1)], 0.0)
+    upper_band[:, 0] = 1.0 / upper_band[:, 0]
+    return {"LOWER_BAND": lower_band, "UPPER_BAND": upper_band, "PERMUTATION": permutation.astype(np.int32)}
+
+
+@pytest.mark.parametrize("operator", ["grad_shafranov", "laplacian"])
+def test_legacy_poisson_lu_is_migrated_to_the_stencil(operator: Any) -> None:
+    grid_r, grid_z = np.linspace(0.2, 0.9, 7), np.linspace(-0.6, 0.6, 9)
+    r_plus, r_minus = poisson_stencil(grid_r, grid_z, operator)
+    old = {"SIZES": {}, "GRID": {"R": grid_r, "Z": grid_z}, "POISSON": legacy_lu_bands(r_plus, r_minus, len(grid_z))}
+    migrated = migrate_legacy_preshot(old)
+    assert set(migrated["POISSON"]) == {"R_PLUS", "R_MINUS"}
+    np.testing.assert_array_equal(migrated["POISSON"]["R_PLUS"], r_plus)
+    np.testing.assert_array_equal(migrated["POISSON"]["R_MINUS"], r_minus)
+    assert "LOWER_BAND" in old["POISSON"]  # Original data was not mutated.
+
+
+def test_legacy_poisson_lu_of_another_operator_is_rejected() -> None:
+    grid_r, grid_z = np.linspace(0.2, 0.9, 7), np.linspace(-0.6, 0.6, 9)
+    r_plus, r_minus = poisson_stencil(grid_r, grid_z, "grad_shafranov")
+    old = {"SIZES": {}, "GRID": {"R": grid_r, "Z": grid_z}}
+    old["POISSON"] = legacy_lu_bands(r_plus * 1.001, r_minus, len(grid_z))
+    with pytest.raises(PreshotError, match="rebuild the preshot"):
+        migrate_legacy_preshot(old)
+    old["POISSON"] = {**legacy_lu_bands(r_plus, r_minus, len(grid_z)), "R_PLUS": r_plus}
+    with pytest.raises(PreshotError, match="ambiguous"):
+        migrate_legacy_preshot(old)
+
+
+def test_thin_reader_falls_back_to_legacy_poisson_lu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A preshot without POISSON:R_PLUS, R_MINUS is read with its LU factors, each fetched once."""
+    legacy = {name: np.full(3, index) for index, name in enumerate(LEGACY_POISSON_NODES)}
+    requested: list[str] = []
+
+    class TreeNNF(Exception):
+        pass
+
+    class Connection:
+        def __init__(self, server: str) -> None:
+            pass
+
+        def __enter__(self) -> Connection:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def openTree(self, tree: str, pulse: int) -> None:
+            pass
+
+        def get(self, expression: str) -> SimpleNamespace:
+            name = expression.split(":")[-1]
+            requested.append(name)
+            if name not in legacy:
+                raise TreeNNF(expression)
+            return SimpleNamespace(data=lambda: legacy[name])
+
+    exceptions = SimpleNamespace(TreeNNF=TreeNNF)
+    monkeypatch.setitem(sys.modules, "mdsthin", SimpleNamespace(Connection=Connection, exceptions=exceptions))
+    nodes = tuple(node for node in dd.PRESHOT_NODES if node.path[1] == "POISSON" and node.path[2] != "RHS_SCALE")
+    nested = read_mdsplus_nodes(52_000_230, "TEST", nodes)
+    assert set(nested["PRESHOT"]["POISSON"]) == set(LEGACY_POISSON_NODES)
+    assert requested == ["R_PLUS", *LEGACY_POISSON_NODES, "R_MINUS"]

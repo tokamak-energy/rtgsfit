@@ -28,7 +28,8 @@ def test_every_c_node_is_declared_in_preshot_h() -> None:
     expected = {
         node.c_name or f"{node.path[1]}_{node.path[2]}" for node in dd.COMPILED_NODES if node.c_name not in sizes_enum
     }
-    assert declared == expected | {"PRESHOT_CHECKSUM"}
+    derived = {"POISSON_SINE", "POISSON_INV_PIVOT", "POISSON_UPPER"}  # Computed by c/src/poisson_tables.c
+    assert declared == expected | derived | {"PRESHOT_CHECKSUM"}
 
 
 def test_documentation_is_up_to_date() -> None:

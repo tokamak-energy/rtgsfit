@@ -18,7 +18,7 @@ RT-GSFit has two parts:
   size is a compile-time constant.
 * **A Python package** (`python/rtgsfit`) that does everything else.
   * Before a pulse, it computes the **preshot**: all the expensive quantities that do not depend on
-    the measurements, such as Greens functions and LU factors. It stores them in MDSplus and
+    the measurements, such as Greens functions and response matrices. It stores them in MDSplus and
     compiles them into the C library.
   * After a pulse, it **replays** the C library on the recorded measurements, exactly as the PCS
     ran it, and stores the results.

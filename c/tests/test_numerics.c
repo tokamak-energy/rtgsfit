@@ -1,5 +1,6 @@
 /*
- * Tests for finite_difference.c, current_basis.c, least_squares.c and poisson_solver.c.
+ * Tests for finite_difference.c, current_basis.c, least_squares.c, poisson_solver.c and
+ * poisson_tables.c.
  */
 #include <lapacke.h>
 #include <string.h>
@@ -8,6 +9,7 @@
 #include "finite_difference.h"
 #include "least_squares.h"
 #include "poisson_solver.h"
+#include "poisson_tables.h"
 #include "test_utilities.h"
 
 enum
@@ -244,75 +246,72 @@ static void test_least_squares_matches_lapacke_dgelss(void)
 }
 
 /*
- * Build the 5-point operator with identity edge rows, factorise it without pivoting (it is
- * diagonally dominant), store the factors in the banded layout, and check A psi = rhs.
+ * Build the dense 5-point operator with identity edge rows, and check that the sine-transform
+ * solve satisfies A psi = rhs, including Dirichlet values on the edge.
  */
 static void test_poisson_fixed_boundary(void)
 {
+    enum
+    {
+        N_MODE = N_Z - 2,
+        N_INNER = N_R - 2
+    };
     const struct rtgsfit_grid grid = make_grid();
-    static double a[N_GRID][N_GRID], lu[N_GRID][N_GRID];
-    static double lower_band[N_GRID * N_R], upper_band[N_GRID * (N_R + 2)];
-    static int32_t permutation[N_GRID];
+    static double a[N_GRID][N_GRID];
+    double r_plus[N_R], r_minus[N_R];
+    double sine[N_MODE * N_MODE], inv_pivot[N_INNER * N_MODE], upper[N_INNER * N_MODE];
     const double ratio = (grid.d_z / grid.d_r) * (grid.d_z / grid.d_r);
 
+    for (int32_t i_r = 0; i_r < N_R; i_r++)
+    {
+        const double r = grid_r[i_r];
+        r_plus[i_r] = ratio * r / (r + 0.5 * grid.d_r);
+        r_minus[i_r] = ratio * r / (r - 0.5 * grid.d_r);
+    }
     memset(a, 0, sizeof(a));
     for (int32_t i_z = 0; i_z < N_Z; i_z++)
     {
         for (int32_t i_r = 0; i_r < N_R; i_r++)
         {
             const int32_t i = grid_index(&grid, i_r, i_z);
-            permutation[i] = i;
             if (i_r == 0 || i_r == N_R - 1 || i_z == 0 || i_z == N_Z - 1)
             {
                 a[i][i] = 1.0;
                 continue;
             }
-            const double r = grid_r[i_r];
-            a[i][i - 1] = ratio * r / (r - 0.5 * grid.d_r);
-            a[i][i + 1] = ratio * r / (r + 0.5 * grid.d_r);
+            a[i][i - 1] = r_minus[i_r];
+            a[i][i + 1] = r_plus[i_r];
             a[i][i - N_R] = 1.0;
             a[i][i + N_R] = 1.0;
-            a[i][i] = -(a[i][i - 1] + a[i][i + 1] + 2.0);
+            a[i][i] = -(r_minus[i_r] + r_plus[i_r] + 2.0);
         }
     }
-    memcpy(lu, a, sizeof(a));
-    for (int32_t k = 0; k < N_GRID; k++)
-    {
-        for (int32_t i = k + 1; i < N_GRID; i++)
-        {
-            lu[i][k] /= lu[k][k];
-            for (int32_t j = k + 1; j < N_GRID; j++)
-            {
-                lu[i][j] -= lu[i][k] * lu[k][j];
-            }
-        }
-    }
-    memset(lower_band, 0, sizeof(lower_band));
-    memset(upper_band, 0, sizeof(upper_band));
-    for (int32_t i = 0; i < N_GRID; i++)
-    {
-        for (int32_t j = 0; j < N_R; j++)
-        {
-            const int32_t col = i - N_R + j;
-            lower_band[i * N_R + j] = (col >= 0) ? lu[i][col] : 0.0;
-        }
-        upper_band[i * (N_R + 2)] = 1.0 / lu[i][i];
-        for (int32_t j = 1; j < N_R + 2; j++)
-        {
-            upper_band[i * (N_R + 2) + j] = (i + j < N_GRID) ? lu[i][i + j] : 0.0;
-        }
-    }
+    CHECK(poisson_tables(&grid,
+                         r_plus,
+                         N_R,
+                         r_minus,
+                         N_R,
+                         sine,
+                         N_MODE * N_MODE,
+                         inv_pivot,
+                         N_INNER * N_MODE,
+                         upper,
+                         N_INNER * N_MODE) == RTGSFIT_OK);
 
     double edge_inv_mu0_r[N_EDGE], edge_g_edge[N_EDGE * N_EDGE];
     memset(edge_inv_mu0_r, 0, sizeof(edge_inv_mu0_r));
     memset(edge_g_edge, 0, sizeof(edge_g_edge));
     const struct poisson_operator op = {grid,
-                                        lower_band,
-                                        N_GRID * N_R,
-                                        upper_band,
-                                        N_GRID * (N_R + 2),
-                                        permutation,
-                                        N_GRID,
+                                        r_plus,
+                                        N_R,
+                                        r_minus,
+                                        N_R,
+                                        sine,
+                                        N_MODE * N_MODE,
+                                        inv_pivot,
+                                        N_INNER * N_MODE,
+                                        upper,
+                                        N_INNER * N_MODE,
                                         edge_inv_mu0_r,
                                         N_EDGE,
                                         edge_g_edge,
@@ -331,7 +330,7 @@ static void test_poisson_fixed_boundary(void)
         {
             a_psi += a[i][j] * psi[j];
         }
-        CHECK_CLOSE(a_psi, rhs[i], 1e-11);
+        CHECK_CLOSE(a_psi, rhs[i], 1e-12);
     }
 
     /* With a zero edge Green's function the free-boundary solution has psi = 0 on the edge. */
@@ -352,13 +351,39 @@ static void test_poisson_fixed_boundary(void)
                                       work,
                                       poisson_work_size(&grid) - 1) == RTGSFIT_ERR_ARGUMENT_SIZE);
     struct poisson_operator invalid_op = op;
-    invalid_op.n_lower_band--;
+    invalid_op.n_sine--;
     CHECK(poisson_solve_fixed_boundary(&invalid_op, rhs, N_GRID, psi, N_GRID, work, N_GRID) ==
           RTGSFIT_ERR_ARGUMENT_SIZE);
     invalid_op = op;
-    invalid_op.permutation = NULL;
+    invalid_op.inv_pivot = NULL;
     CHECK(poisson_solve_fixed_boundary(&invalid_op, rhs, N_GRID, psi, N_GRID, work, N_GRID) ==
           RTGSFIT_ERR_ARGUMENT_SIZE);
+
+    /* Interior stencil coefficients must be positive; the edge values are not used. */
+    r_plus[0] = -1.0;
+    CHECK(poisson_tables(&grid,
+                         r_plus,
+                         N_R,
+                         r_minus,
+                         N_R,
+                         sine,
+                         N_MODE * N_MODE,
+                         inv_pivot,
+                         N_INNER * N_MODE,
+                         upper,
+                         N_INNER * N_MODE) == RTGSFIT_OK);
+    r_minus[1] = 0.0;
+    CHECK(poisson_tables(&grid,
+                         r_plus,
+                         N_R,
+                         r_minus,
+                         N_R,
+                         sine,
+                         N_MODE * N_MODE,
+                         inv_pivot,
+                         N_INNER * N_MODE,
+                         upper,
+                         N_INNER * N_MODE) == RTGSFIT_ERR_ARGUMENT_SIZE);
 }
 
 int main(void)

@@ -25,7 +25,7 @@ from rtgsfit.results import Results
 from rtgsfit.results import collect_results
 from rtgsfit.settings import parse_settings
 
-SCHEMA = "rtgsfit-capture-4"
+SCHEMA = "rtgsfit-capture-5"
 Spec = tuple[str, tuple[str, ...]]
 OUTPUTS: dict[str, Spec] = {
     "status": ("int32", ()),

@@ -50,6 +50,8 @@ endif
 MODULES := finite_difference current_basis least_squares poisson_solver magnetic_nulls measurement_processing \
            plasma_boundary timing
 MODULE_OBJS := $(patsubst %,$(OBJ_DIR)/%.o,$(MODULES))
+# The Poisson solver's tables are computed by the generator, so this is not part of the library.
+POISSON_TABLES := $(SRC_DIR)/poisson_tables.c
 CAPTURE_OBJ := $(OBJ_DIR)/capture.o
 # Only rtgsfit.c and preshot_data.c depend on the generated sizes.
 HEADERS := $(filter-out $(SRC_DIR)/preshot_sizes.h,$(wildcard $(SRC_DIR)/*.h))
@@ -104,15 +106,15 @@ $(GENERATED):
 	@exit 1
 endif
 
-$(GENERATOR): $(TOOLS_DIR)/write_preshot.c $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(TOOL_CFLAGS) $< -o $@
+$(GENERATOR): $(TOOLS_DIR)/write_preshot.c $(POISSON_TABLES) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(TOOL_CFLAGS) $< $(POISSON_TABLES) -o $@ -lm
 
 # Linked without the caller's LD_LIBRARY_PATH: MATLAB's system(), which the PCS uses to run make, puts
 # MATLAB's own libstdc++ first, and the linker fails on it while resolving MDSplus's dependencies.
 # The rpath still finds MDSplus when the generator runs.
-$(GENERATOR_MDSPLUS): $(TOOLS_DIR)/write_preshot.c $(HEADERS) | $(BUILD_DIR)
-	LD_LIBRARY_PATH= $(CC) $(TOOL_CFLAGS) -DRTGSFIT_MDSPLUS -isystem $(MDSPLUS_DIR)/include $< -o $@ \
-	    -L$(MDSPLUS_DIR)/lib -Wl,-rpath,$(MDSPLUS_DIR)/lib -lMdsLib
+$(GENERATOR_MDSPLUS): $(TOOLS_DIR)/write_preshot.c $(POISSON_TABLES) $(HEADERS) | $(BUILD_DIR)
+	LD_LIBRARY_PATH= $(CC) $(TOOL_CFLAGS) -DRTGSFIT_MDSPLUS -isystem $(MDSPLUS_DIR)/include $< \
+	    $(POISSON_TABLES) -o $@ -L$(MDSPLUS_DIR)/lib -Wl,-rpath,$(MDSPLUS_DIR)/lib -lMdsLib -lm
 
 # --------------------------------------------------------------------------------------------
 # The library
@@ -146,10 +148,13 @@ $(LIBRARY): $(OBJ_DIR)/rtgsfit.o $(OBJ_DIR)/preshot_data.o $(MODULE_OBJS) $(CAPT
 # Unit tests: each tests/test_<name>.c is linked against the preshot-independent modules.
 # --------------------------------------------------------------------------------------------
 TESTS := $(patsubst $(TEST_DIR)/%.c,$(BUILD_DIR)/tests/%,$(wildcard $(TEST_DIR)/test_*.c))
+TEST_OBJS := $(MODULE_OBJS) $(OBJ_DIR)/poisson_tables.o
+# Keep it: make would otherwise delete it as an intermediate file after each test build.
+.SECONDARY: $(OBJ_DIR)/poisson_tables.o
 
-$(BUILD_DIR)/tests/%: $(TEST_DIR)/%.c $(TEST_DIR)/test_utilities.h $(HEADERS) $(MODULE_OBJS) $(FLAGS_STAMP) \
+$(BUILD_DIR)/tests/%: $(TEST_DIR)/%.c $(TEST_DIR)/test_utilities.h $(HEADERS) $(TEST_OBJS) $(FLAGS_STAMP) \
                       | $(BUILD_DIR)/tests
-	$(CC) $(CFLAGS) -I$(SRC_DIR) -o $@ $< $(MODULE_OBJS) -lm $(BLAS_LIBS)
+	$(CC) $(CFLAGS) -I$(SRC_DIR) -o $@ $< $(TEST_OBJS) -lm $(BLAS_LIBS)
 
 test: $(TESTS)
 	@set -e; for t in $(TESTS); do echo "== $$t"; (cd $(TEST_DIR) && $$t); done

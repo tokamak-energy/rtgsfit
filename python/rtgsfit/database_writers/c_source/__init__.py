@@ -5,7 +5,7 @@ preshot either from MDSplus (`make SHOT=<pulse> RUN_NAME=<run>`, which is what t
 Python is needed there) or from a preshot file written by `write_preshot_file`, which is how a
 preshot that is only in Python (analytic, FreeGSNKE, ...) gets into C.
 
-The version 2 preshot file is binary: `RTGSFIT PRESHOT 2` and `N_COIL_SIGNAL <count>` lines, then
+The version 3 preshot file is binary: `RTGSFIT PRESHOT 3` and `N_COIL_SIGNAL <count>` lines, then
 every solver node followed by the capture metadata nodes. Numeric values are raw little-endian bytes;
 strings are UTF-8 values prefixed by their 32-bit little-endian byte lengths. The file ends with `END`.
 """
@@ -28,7 +28,7 @@ from rtgsfit.settings import Settings
 if TYPE_CHECKING:
     from rtgsfit.results import Results
 
-PRESHOT_FILE_VERSION = 2
+PRESHOT_FILE_VERSION = 3
 
 
 def _c_values(preshot: Preshot) -> Iterator[tuple[dd.Node, np.ndarray]]:

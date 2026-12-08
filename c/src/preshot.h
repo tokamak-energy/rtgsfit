@@ -65,12 +65,15 @@ extern const double LIMITER_Z[N_LIMITER];
 extern const int32_t LIMITER_GRID_INDEX[N_LIMITER * PLASMA_BOUNDARY_N_INTERP];
 extern const double LIMITER_GRID_WEIGHT[N_LIMITER * PLASMA_BOUNDARY_N_INTERP];
 
-/* POISSON: banded LU factors of the finite-difference Grad-Shafranov operator */
+/* POISSON: the finite-difference Grad-Shafranov operator (see poisson_solver.h) */
 /* (2 pi / INFO:PSI_TO_WB) mu0 R d_z^2; rhs = -POISSON_RHS_SCALE * j_phi */
 extern const double POISSON_RHS_SCALE[N_GRID];
-extern const double POISSON_LOWER_BAND[N_GRID * N_R];
-extern const double POISSON_UPPER_BAND[N_GRID * (N_R + 2)];
-extern const int32_t POISSON_PERMUTATION[N_GRID];
+extern const double POISSON_R_PLUS[N_R];  /* coefficient of psi[i_r + 1], scaled by d_z^2 */
+extern const double POISSON_R_MINUS[N_R]; /* coefficient of psi[i_r - 1], scaled by d_z^2 */
+/* Sine-transform tables, derived from R_PLUS and R_MINUS by write_preshot (poisson_tables.h) */
+extern const double POISSON_SINE[(N_Z - 2) * (N_Z - 2)];
+extern const double POISSON_INV_PIVOT[(N_R - 2) * (N_Z - 2)];
+extern const double POISSON_UPPER[(N_R - 2) * (N_Z - 2)];
 
 /* CONSTRAINT: from the PCS measurements to the constraints */
 extern const double CONSTRAINT_G_COIL[N_CONSTRAINT * N_COIL];

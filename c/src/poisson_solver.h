@@ -9,11 +9,14 @@
  *      the true psi on the edge.
  *   3. Solve again, with that psi as the Dirichlet condition on the edge.
  *
- * The 5-point finite-difference operator with identity rows on the edge is factorised once, at
- * preshot, as P A = L U. Because the factors are banded they are stored compactly:
- *   lower_band[n_grid][n_r]       the n_r sub-diagonals of L, whose diagonal is one
- *   upper_band[n_grid][n_r + 2]   column 0 is 1 / diag(U); columns 1..n_r+1 are super-diagonals
- *   permutation[n_grid]           row i of P b is b[permutation[i]]
+ * The 5-point finite-difference operator, scaled by d_z^2, is
+ *   psi[i_z + 1] + psi[i_z - 1] + r_plus psi[i_r + 1] + r_minus psi[i_r - 1]
+ *       - (2 + r_plus + r_minus) psi
+ * at interior points, with identity rows on the edge. Its coefficients do not depend on Z, so a
+ * discrete sine transform in Z separates it into one tridiagonal system in R per mode. A
+ * fixed-boundary solve is a sine transform (a matrix product with `sine`), a tridiagonal solve
+ * per mode with the eliminated coefficients `inv_pivot` and `upper`, and the inverse transform.
+ * The tables are computed at preshot compile time by `poisson_tables()` (poisson_tables.h).
  */
 #ifndef RTGSFIT_POISSON_SOLVER_H
 #define RTGSFIT_POISSON_SOLVER_H
@@ -25,12 +28,16 @@
 struct poisson_operator
 {
     struct rtgsfit_grid grid;
-    const double *lower_band; /* [n_grid * n_r] */
-    int32_t n_lower_band;
-    const double *upper_band; /* [n_grid * (n_r + 2)] */
-    int32_t n_upper_band;
-    const int32_t *permutation; /* [n_grid] */
-    int32_t n_permutation;
+    const double *r_plus; /* [n_r] coefficient of psi[i_r + 1]; edge values are unused */
+    int32_t n_r_plus;
+    const double *r_minus; /* [n_r] coefficient of psi[i_r - 1]; edge values are unused */
+    int32_t n_r_minus;
+    const double *sine; /* [(n_z - 2) * (n_z - 2)] */
+    int32_t n_sine;
+    const double *inv_pivot; /* [(n_r - 2) * (n_z - 2)] */
+    int32_t n_inv_pivot;
+    const double *upper; /* [(n_r - 2) * (n_z - 2)] */
+    int32_t n_upper;
     const double *edge_inv_mu0_r; /* [n_edge] 1 / (mu0 R) on the edge */
     int32_t n_edge_inv_mu0_r;
     const double *edge_g_edge; /* [n_edge * n_edge] psi on the edge per unit edge current */
@@ -44,13 +51,13 @@ static inline int32_t poisson_work_size(const struct rtgsfit_grid *grid)
 }
 
 /*
- * Solve `A * psi = rhs` with the banded LU factors. `A` is the five-point discretization of the
- * Grad-Shafranov operator scaled by `d_z^2`. For a plasma solve, interior `rhs` values are
+ * Solve `A * psi = rhs`, where `A` is the five-point discretization of the Grad-Shafranov
+ * operator scaled by `d_z^2`. For a plasma solve, interior `rhs` values are
  * `-POISSON_RHS_SCALE * j_phi`. The edge rows of `A` are identity rows, so edge entries of `rhs`
  * are the prescribed Dirichlet values of `psi`.
  *
- * `rhs` is input data and is not modified; `work` is scratch space. rhs[n_rhs], psi[n_psi] and
- * work[n_work] are grid arrays (length n_grid).
+ * `rhs` is input data and is not modified (unless it is `psi`); `work` is scratch space.
+ * rhs[n_rhs] and psi[n_psi] are grid arrays (length n_grid); work[n_work] needs n_grid doubles.
  */
 int32_t poisson_solve_fixed_boundary(const struct poisson_operator *op,
                                      const double rhs[],

@@ -15,10 +15,12 @@
  *   preshot_sizes.h  every size as an enum constant, so that arrays have constant sizes (#97)
  *   preshot_data.c   solver arrays and capture metadata; doubles use 17 significant digits so
  *                    they are reproduced exactly. PRESHOT_CHECKSUM covers solver values only.
+ *                    It also holds the sine-transform tables of the Poisson solver, which are
+ *                    computed here from the grid and POISSON:R_PLUS, R_MINUS (poisson_tables.c).
  * The whole preshot is read before either file is written, and a file is replaced only when its
  * content changes, so that make recompiles only what changed.
  *
- * The preshot file is "RTGSFIT PRESHOT 2\n" and "N_COIL_SIGNAL <count>\n", then the numeric solver
+ * The preshot file is "RTGSFIT PRESHOT 3\n" and "N_COIL_SIGNAL <count>\n", then the numeric solver
  * nodes followed by capture metadata. Numeric values are raw little-endian bytes; strings are
  * length-prefixed UTF-8. The file ends with "END\n".
  */
@@ -32,6 +34,7 @@
 #include <string.h>
 
 #include "plasma_boundary.h"
+#include "poisson_tables.h"
 #include "rtgsfit.h"
 
 #ifdef RTGSFIT_MDSPLUS
@@ -110,9 +113,8 @@ static const struct node
     {"LIMITER", "GRID_INDEX", INT32, {"N_LIMITER", "N_INTERP"}},
     {"LIMITER", "GRID_WEIGHT", FLOAT64, {"N_LIMITER", "N_INTERP"}},
     {"POISSON", "RHS_SCALE", FLOAT64, {"N_GRID"}},
-    {"POISSON", "LOWER_BAND", FLOAT64, {"N_GRID", "N_R"}},
-    {"POISSON", "UPPER_BAND", FLOAT64, {"N_GRID", "N_R_PLUS_2"}},
-    {"POISSON", "PERMUTATION", INT32, {"N_GRID"}},
+    {"POISSON", "R_PLUS", FLOAT64, {"N_R"}},
+    {"POISSON", "R_MINUS", FLOAT64, {"N_R"}},
     {"CONSTRAINT", "G_COIL", FLOAT64, {"N_CONSTRAINT", "N_COIL"}},
     {"CONSTRAINT", "REPLACEMENT", FLOAT64, {"N_CONSTRAINT", "N_MAG_SIGNAL"}},
     {"FIT", "WEIGHT", FLOAT64, {"N_FIT_TARGET"}},
@@ -157,6 +159,16 @@ enum
     N_CAPTURE_NODES = sizeof(CAPTURE_NODES) / sizeof(CAPTURE_NODES[0])
 };
 
+/* Tables derived from the nodes and written after them, as POISSON_<name> (see preshot.h). */
+enum
+{
+    POISSON_SINE,
+    POISSON_INV_PIVOT,
+    POISSON_UPPER,
+    N_POISSON_TABLES
+};
+static const char *const POISSON_TABLE_NAMES[N_POISSON_TABLES] = {"SINE", "INV_PIVOT", "UPPER"};
+
 /* preshot.h pads only these dimensions to one element when they are zero (PRESHOT_AT_LEAST_ONE). */
 static const char *const OPTIONAL_DIMS[] = {"N_PASSIVE", "N_COIL_SIGNAL"};
 
@@ -175,6 +187,8 @@ struct preshot
     int32_t n_coil_signal;
     void *values[N_NODES]; /* padded as in preshot.h; the padding is zeros */
     void *capture_values[N_CAPTURE_NODES];
+    double *poisson_tables[N_POISSON_TABLES];
+    int32_t n_poisson_tables[N_POISSON_TABLES];
     uint32_t checksum; /* CRC-32 of the values of every size and node, as read */
 };
 
@@ -224,16 +238,12 @@ static uint32_t crc32_update(uint32_t crc, const void *data, const size_t n_byte
     return ~crc;
 }
 
-/* N_INTERP and N_R_PLUS_2 are derived; N_COIL_SIGNAL comes from the capture metadata. */
+/* N_INTERP is fixed; N_COIL_SIGNAL comes from the capture metadata. */
 static int64_t dimension(const char *name, const struct preshot *preshot)
 {
     if (strcmp(name, "N_INTERP") == 0)
     {
         return PLASMA_BOUNDARY_N_INTERP;
-    }
-    if (strcmp(name, "N_R_PLUS_2") == 0)
-    {
-        return dimension("N_R", preshot) + 2;
     }
     if (strcmp(name, "N_COIL_SIGNAL") == 0)
     {
@@ -374,7 +384,10 @@ static void mdsplus_read_node(struct source *source,
     int status = MdsValue(expression, &descriptor, &null, &length);
     if (!(status & 1))
     {
-        fail("cannot read %s (MDSplus status %d)", path, status);
+        fail("cannot read %s (MDSplus status %d); a preshot written by an earlier RT-GSFit may "
+             "lack this node, so rebuild it",
+             path,
+             status);
     }
     if (stored != count)
     {
@@ -526,6 +539,61 @@ static void read_preshot(struct source *source, struct preshot *preshot)
     }
 }
 
+static const void *node_values(const struct preshot *preshot, const char *group, const char *name)
+{
+    for (int i = 0; i < N_NODES; i++)
+    {
+        if (strcmp(NODES[i].group, group) == 0 && strcmp(NODES[i].name, name) == 0)
+        {
+            return preshot->values[i];
+        }
+    }
+    fail("unknown node %s:%s", group, name);
+}
+
+/* The sine-transform tables of the Poisson solver, from the grid and POISSON:R_PLUS, R_MINUS. */
+static void compute_poisson_tables(struct preshot *preshot)
+{
+    const struct rtgsfit_grid grid = {(int32_t)dimension("N_R", preshot),
+                                      (int32_t)dimension("N_Z", preshot),
+                                      *(const double *)node_values(preshot, "GRID", "D_R"),
+                                      *(const double *)node_values(preshot, "GRID", "D_Z"),
+                                      node_values(preshot, "GRID", "R"),
+                                      node_values(preshot, "GRID", "Z")};
+    const int64_t n_mode = (int64_t)grid.n_z - 2;
+    const int64_t n_inner = (int64_t)grid.n_r - 2;
+    if (n_mode < 1 || n_inner < 1)
+    {
+        fail("the grid needs at least 4 points in each direction");
+    }
+    preshot->n_poisson_tables[POISSON_SINE] = (int32_t)(n_mode * n_mode);
+    preshot->n_poisson_tables[POISSON_INV_PIVOT] = (int32_t)(n_inner * n_mode);
+    preshot->n_poisson_tables[POISSON_UPPER] = (int32_t)(n_inner * n_mode);
+    for (int i = 0; i < N_POISSON_TABLES; i++)
+    {
+        preshot->poisson_tables[i] = malloc(sizeof(double) * (size_t)preshot->n_poisson_tables[i]);
+        if (preshot->poisson_tables[i] == NULL)
+        {
+            fail("out of memory for POISSON_%s", POISSON_TABLE_NAMES[i]);
+        }
+    }
+    if (poisson_tables(&grid,
+                       node_values(preshot, "POISSON", "R_PLUS"),
+                       grid.n_r,
+                       node_values(preshot, "POISSON", "R_MINUS"),
+                       grid.n_r,
+                       preshot->poisson_tables[POISSON_SINE],
+                       preshot->n_poisson_tables[POISSON_SINE],
+                       preshot->poisson_tables[POISSON_INV_PIVOT],
+                       preshot->n_poisson_tables[POISSON_INV_PIVOT],
+                       preshot->poisson_tables[POISSON_UPPER],
+                       preshot->n_poisson_tables[POISSON_UPPER]) != RTGSFIT_OK)
+    {
+        fail("cannot compute the Poisson tables: check GRID and that the interior values of "
+             "POISSON:R_PLUS and R_MINUS are positive");
+    }
+}
+
 static void read_capture_metadata(struct source *source, struct preshot *preshot)
 {
     for (int i = 0; i < N_CAPTURE_NODES; i++)
@@ -577,9 +645,9 @@ static void read_preshot_file(const char *path, struct preshot *preshot)
         fail("cannot open %s: %s", path, strerror(errno));
     }
     char line[MAX_STRING_BYTES + 32];
-    if (fgets(line, sizeof(line), source.file) == NULL || strcmp(line, "RTGSFIT PRESHOT 2\n") != 0)
+    if (fgets(line, sizeof(line), source.file) == NULL || strcmp(line, "RTGSFIT PRESHOT 3\n") != 0)
     {
-        fail("%s is not an RT-GSFit preshot file (version 2)", path);
+        fail("%s is not an RT-GSFit preshot file (version 3); write it again from Python", path);
     }
     if (fgets(line, sizeof(line), source.file) == NULL ||
         sscanf(line, "N_COIL_SIGNAL %" SCNd32, &preshot->n_coil_signal) != 1 ||
@@ -621,6 +689,26 @@ static void write_value(FILE *out, const enum type type, const void *values, con
     snprintf(text, sizeof(text), "%.17g", ((const double *)values)[k]);
     /* Keep it a floating-point literal: 1 is written 1.0 */
     fprintf(out, "%s%s", text, strpbrk(text, ".e") == NULL ? ".0" : "");
+}
+
+/* `const <type> GROUP_NAME[count] = {...};` */
+static void write_array(FILE *out,
+                        const enum type type,
+                        const char *group,
+                        const char *name,
+                        const void *values,
+                        const int64_t count)
+{
+    fprintf(out, "\nconst %s %s_%s[%" PRId64 "] = {\n    ", C_TYPES[type], group, name, count);
+    for (int64_t k = 0; k < count; k++)
+    {
+        write_value(out, type, values, k);
+        if (k + 1 < count)
+        {
+            fputs((k + 1) % VALUES_PER_LINE == 0 ? ",\n    " : ", ", out);
+        }
+    }
+    fputs("\n};\n", out);
 }
 
 static void write_c_string(FILE *out, const char *value)
@@ -687,16 +775,7 @@ static void write_capture_node(FILE *out,
         fputs(";\n", out);
         return;
     }
-    fprintf(out, "\nconst %s %s_%s[%" PRId64 "] = {\n    ", c_type, node->group, node->name, count);
-    for (int64_t i = 0; i < count; i++)
-    {
-        write_value(out, node->type, values, i);
-        if (i + 1 < count)
-        {
-            fputs((i + 1) % VALUES_PER_LINE == 0 ? ",\n    " : ", ", out);
-        }
-    }
-    fputs("\n};\n", out);
+    write_array(out, node->type, node->group, node->name, values, count);
 }
 
 static void write_sizes_header(FILE *out, const struct preshot *preshot)
@@ -752,22 +831,22 @@ static void write_data_source(FILE *out, const struct preshot *preshot)
             fputs(";\n", out);
             continue;
         }
-        const int64_t count = count_values(node, preshot, 1);
-        fprintf(out,
-                "\nconst %s %s_%s[%" PRId64 "] = {\n    ",
-                c_type,
-                node->group,
-                node->name,
-                count);
-        for (int64_t k = 0; k < count; k++)
-        {
-            write_value(out, node->type, preshot->values[i], k);
-            if (k + 1 < count)
-            {
-                fputs((k + 1) % VALUES_PER_LINE == 0 ? ",\n    " : ", ", out);
-            }
-        }
-        fputs("\n};\n", out);
+        write_array(out,
+                    node->type,
+                    node->group,
+                    node->name,
+                    preshot->values[i],
+                    count_values(node, preshot, 1));
+    }
+    fputs("\n/* Derived from GRID and POISSON:R_PLUS, R_MINUS by poisson_tables() */", out);
+    for (int i = 0; i < N_POISSON_TABLES; i++)
+    {
+        write_array(out,
+                    FLOAT64,
+                    "POISSON",
+                    POISSON_TABLE_NAMES[i],
+                    preshot->poisson_tables[i],
+                    preshot->n_poisson_tables[i]);
     }
     for (int i = 0; i < N_CAPTURE_NODES; i++)
     {
@@ -925,6 +1004,7 @@ int main(int argc, char *argv[])
     {
         usage();
     }
+    compute_poisson_tables(&preshot);
     write_if_changed(output_dir, "preshot_sizes.h", write_sizes_header, &preshot);
     write_if_changed(output_dir, "preshot_data.c", write_data_source, &preshot);
     return EXIT_SUCCESS;

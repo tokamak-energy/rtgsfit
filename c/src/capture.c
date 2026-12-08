@@ -25,7 +25,7 @@
 #error "capture checksums use little-endian numeric bytes"
 #endif
 
-#define CAPTURE_SCHEMA     "rtgsfit-capture-4"
+#define CAPTURE_SCHEMA     "rtgsfit-capture-5"
 #define CAPTURE_ERROR_SIZE 512
 
 static char capture_error[CAPTURE_ERROR_SIZE];
@@ -74,8 +74,6 @@ static const char *const dim_constraint_coil[] = {"N_CONSTRAINT", "N_COIL"};
 static const char *const dim_constraint_mag_signal[] = {"N_CONSTRAINT", "N_MAG_SIGNAL"};
 static const char *const dim_fit_target_grid[] = {"N_FIT_TARGET", "N_GRID"};
 static const char *const dim_fit_target_passive[] = {"N_FIT_TARGET", "N_PASSIVE"};
-static const char *const dim_grid_r[] = {"N_GRID", "N_R"};
-static const char *const dim_grid_upper[] = {"N_GRID", "N_R_PLUS_2"};
 static const char *const dim_time[] = {"N_TIME"};
 static const char *const dim_time_mag_signal[] = {"N_TIME", "N_MAG_SIGNAL"};
 static const char *const dim_time_coil_signal[] = {"N_TIME", "N_COIL_SIGNAL"};
@@ -100,7 +98,7 @@ struct rtgsfit_capture_dimension
 
 enum
 {
-    N_CAPTURE_DIMENSIONS = RTGSFIT_SIZE_COUNT + 5
+    N_CAPTURE_DIMENSIONS = RTGSFIT_SIZE_COUNT + 4
 };
 
 /*
@@ -157,24 +155,13 @@ static const struct rtgsfit_capture_variable compiled_nodes[] = {
                  1,
                  dim_n_grid,
                  POISSON_RHS_SCALE),
+    CAPTURE_NODE("PRESHOT/POISSON", "R_PLUS", RTGSFIT_CAPTURE_FLOAT64, 1, dim_n_r, POISSON_R_PLUS),
     CAPTURE_NODE("PRESHOT/POISSON",
-                 "LOWER_BAND",
+                 "R_MINUS",
                  RTGSFIT_CAPTURE_FLOAT64,
-                 2,
-                 dim_grid_r,
-                 POISSON_LOWER_BAND),
-    CAPTURE_NODE("PRESHOT/POISSON",
-                 "UPPER_BAND",
-                 RTGSFIT_CAPTURE_FLOAT64,
-                 2,
-                 dim_grid_upper,
-                 POISSON_UPPER_BAND),
-    CAPTURE_NODE("PRESHOT/POISSON",
-                 "PERMUTATION",
-                 RTGSFIT_CAPTURE_INT32,
                  1,
-                 dim_n_grid,
-                 POISSON_PERMUTATION),
+                 dim_n_r,
+                 POISSON_R_MINUS),
     CAPTURE_NODE("PRESHOT/CONSTRAINT",
                  "G_COIL",
                  RTGSFIT_CAPTURE_FLOAT64,
@@ -291,9 +278,8 @@ static const struct
     {"PRESHOT/LIMITER", "GRID_INDEX"},
     {"PRESHOT/LIMITER", "GRID_WEIGHT"},
     {"PRESHOT/POISSON", "RHS_SCALE"},
-    {"PRESHOT/POISSON", "LOWER_BAND"},
-    {"PRESHOT/POISSON", "UPPER_BAND"},
-    {"PRESHOT/POISSON", "PERMUTATION"},
+    {"PRESHOT/POISSON", "R_PLUS"},
+    {"PRESHOT/POISSON", "R_MINUS"},
     {"PRESHOT/CONSTRAINT", "NAMES"},
     {"PRESHOT/CONSTRAINT", "G_COIL"},
     {"PRESHOT/CONSTRAINT", "REPLACEMENT"},
@@ -347,7 +333,7 @@ enum
 };
 _Static_assert(sizeof(root_group_info) / sizeof(root_group_info[0]) == N_ROOT_GROUPS,
                "capture root-group IDs must cover the root-group table");
-_Static_assert(N_PRESHOT_NODES + RTGSFIT_SIZE_COUNT == 61,
+_Static_assert(N_PRESHOT_NODES + RTGSFIT_SIZE_COUNT == 60,
                "capture preshot order must cover the complete data dictionary");
 _Static_assert(N_COMPILED_NODES == N_PRESHOT_NODES,
                "capture writer must compile every non-size preshot node");
@@ -907,7 +893,6 @@ static int validate_capture_dimensions(const struct rtgsfit_capture_dimension di
         size_t expected;
     } derived_dimensions[] = {
         {"N_INTERP", PLASMA_BOUNDARY_N_INTERP},
-        {"N_R_PLUS_2", (size_t)compiled_sizes[RTGSFIT_SIZE_N_R] + 2},
         {"N_COIL_SIGNAL", N_COIL_SIGNAL},
         {"N_TIME", (size_t)n_time},
         {"N_TIMING", RTGSFIT_TIMER_COUNT},
@@ -961,9 +946,6 @@ static int build_capture_dimensions(
     }
     size_t i = RTGSFIT_SIZE_COUNT;
     dimensions[i++] = (struct rtgsfit_capture_dimension){"N_INTERP", PLASMA_BOUNDARY_N_INTERP};
-    dimensions[i++] =
-        (struct rtgsfit_capture_dimension){"N_R_PLUS_2",
-                                           (size_t)compiled_sizes[RTGSFIT_SIZE_N_R] + 2};
     dimensions[i++] = (struct rtgsfit_capture_dimension){"N_COIL_SIGNAL", N_COIL_SIGNAL};
     dimensions[i++] = (struct rtgsfit_capture_dimension){"N_TIME", (size_t)n_time};
     dimensions[i++] = (struct rtgsfit_capture_dimension){"N_TIMING", RTGSFIT_TIMER_COUNT};

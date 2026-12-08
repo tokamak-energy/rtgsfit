@@ -37,10 +37,11 @@ The comparison accepts round-off in floating-point nodes (1e-12 of each node's l
 reports whether the build is bit-for-bit identical. Only a bit-for-bit identical build has the same C
 checksum, and so compiles to the same library, as PRESHOT13.
 
-The Poisson LU factors come from a threaded LAPACK factorisation, whose rounding can depend on the
-machine and the number of threads. PRESHOT13 was built with the default number of OpenBLAS threads, so
-the notebook does not set `OPENBLAS_NUM_THREADS`. With `OPENBLAS_NUM_THREADS=1`, the LU factors differ
-by about 3e-16 of their size and the checksum changes.
+PRESHOT13 predates the sine-transform Poisson solver and stores the Poisson operator as LU factors;
+reading it recovers `POISSON:R_PLUS` and `R_MINUS` from them
+([Manual: the preshot](../../documentation/manual.md#5-the-preshot)), so it can be compared with a
+fresh build node by node. The stencil is a closed-form function of the grid, so the build no longer
+depends on the number of OpenBLAS threads, as the LU factorisation did.
 
 ## Requirements
 

@@ -31,7 +31,6 @@ the axes in reverse order. `SIZES.N_R` means `PRESHOT.SIZES:N_R`; `COIL` also re
 | `N_XPT_MAX` | Maximum number of x-points that are stored |
 | `N_COIL_SIGNAL` | Number of PCS coil signals, derived from `COIL:COIL_SIGNALS` |
 | `N_INTERP` | 4, the points of a bilinear interpolation stencil |
-| `N_R_PLUS_2` | N_R + 2 |
 | `N_OUTLINE` | Number of points stored for the boundary outline (Python only) |
 | `N_LEG` | Number of points stored for each SOL and SEC_XPT contour (Python only) |
 | `N_TIMING` | Number of timed sections of `rtgsfit()` |
@@ -84,9 +83,8 @@ The discrete Grad-Shafranov operator.
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
 | `PRESHOT.POISSON:RHS_SCALE` | `POISSON_RHS_SCALE` | `(SIZES.N_GRID)` | float64 | henry * metre ** 2 | (2 pi / INFO:PSI_TO_WB) mu0 R d_z^2; discrete rhs = -RHS_SCALE j_phi |
-| `PRESHOT.POISSON:LOWER_BAND` | `POISSON_LOWER_BAND` | `(SIZES.N_GRID, SIZES.N_R)` | float64 | dimensionless | Lower band of the LU factors of the discrete Grad-Shafranov operator |
-| `PRESHOT.POISSON:UPPER_BAND` | `POISSON_UPPER_BAND` | `(SIZES.N_GRID, SIZES.N_R + 2)` | float64 | dimensionless | Upper band of the LU factors; the diagonal (column 0) is stored inverted |
-| `PRESHOT.POISSON:PERMUTATION` | `POISSON_PERMUTATION` | `(SIZES.N_GRID)` | int32 | dimensionless | Row permutation of the LU factorisation |
+| `PRESHOT.POISSON:R_PLUS` | `POISSON_R_PLUS` | `(SIZES.N_R)` | float64 | dimensionless | Coefficient of psi[i_r+1] in the d_z^2-scaled five-point operator; edge values unused |
+| `PRESHOT.POISSON:R_MINUS` | `POISSON_R_MINUS` | `(SIZES.N_R)` | float64 | dimensionless | Coefficient of psi[i_r-1] in the d_z^2-scaled five-point operator; edge values unused |
 
 ### `PRESHOT.CONSTRAINT`
 

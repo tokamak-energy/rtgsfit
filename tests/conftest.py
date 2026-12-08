@@ -115,8 +115,8 @@ def figure_dir(request: pytest.FixtureRequest, git_commit: str) -> Path:
 
 @pytest.fixture(scope="session")
 def analytic_preshot() -> Preshot:
-    """Building it takes ~15 s (a dense LU of the Poisson matrix), so build it once; it does not
-    depend on the plasma current."""
+    """Building it takes a few seconds (the Greens functions), so build it once; it does not depend
+    on the plasma current."""
     return read_preshot(load_settings("analytic"))
 
 

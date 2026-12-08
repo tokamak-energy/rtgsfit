@@ -78,7 +78,8 @@ values; `argument_check.h`, `grid.h` and `preshot.h` are header-only contracts.
 | `finite_difference` | Checked grid derivatives and interpolation |
 | `magnetic_nulls` | Locate/classify critical points and test core visibility |
 | `plasma_boundary` | Select boundary flux, flood-fill the core and normalise flux |
-| `poisson_solver` | Banded-LU fixed/free-boundary solves, Hagenow boundary construction |
+| `poisson_solver` | Sine-transform fixed/free-boundary solves, Hagenow boundary construction |
+| `poisson_tables` | Sine table and Thomas pivots of the Poisson solver, computed when the preshot is compiled |
 | `timing` | Optional per-stage timing; no output-file or database operations |
 | `argument_check` | Shared array, exact-length and minimum-length checks |
 | `grid` | Grid structure, dimensions, checked coordinate buffers and index helpers |
