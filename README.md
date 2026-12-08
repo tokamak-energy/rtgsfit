@@ -233,7 +233,8 @@ carries the C sources (as `rtgsfit/_c`) but never builds inside its installation
 read-only or shared. On first use it copies them to `~/.cache/rtgsfit/c-<hash>/` and builds there,
 one copy per version of the sources. Relative local-writer paths go under `~/.cache/rtgsfit/outputs/` instead of
 `c/cache/`. `$XDG_CACHE_HOME` replaces `~/.cache`; `RTGSFIT_C_DIR` and `RTGSFIT_CACHE_DIR` override
-both directories. The PCS does not use this: it builds from the release sources with `make -C c`.
+both directories. The PCS does not use this: `make -C c preshot SHOT=... RUN_NAME=...` writes the preshot
+sources into the release's `c/src`, and Simulink compiles them with the other sources.
 
 ## Status
 

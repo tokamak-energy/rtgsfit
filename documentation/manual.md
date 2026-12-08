@@ -593,6 +593,7 @@ x86 workstation (one OpenBLAS thread):
 ### 6.6 Building
 
     make -C c SHOT=99000230 RUN_NAME=PRESHOT13 # the campaign preshot
+    make -C c preshot SHOT=99000230 RUN_NAME=PRESHOT13 # only write the preshot sources, as the PCS does
     make -C c PRESHOT_FILE=<path>              # read the preshot from a file written by Python, then compile
     make -C c                                  # compile the active preshot in c/src
     make -C c test                             # C unit tests; no preshot needed
