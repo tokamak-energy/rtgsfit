@@ -355,7 +355,7 @@ def _preshot_nodes() -> list[Node]:
             "IP_MIN",
             "NUMERIC",
             "ampere",
-            "Smallest |ip| with a current centroid; flux orientation is reversed when ip < -IP_MIN",
+            "Smallest |ip| with a current centroid",
         ),
         # Not used by C: needed to build the inputs to rtgsfit() and to start the first iteration.
         p(

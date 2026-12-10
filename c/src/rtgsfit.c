@@ -513,10 +513,10 @@ int32_t rtgsfit(const double constraint_measured[],
 
     /*
      * 9. Magnetic axis and x-points. Steps 9 to 12 assume that psi is largest on the axis, as it
-     *    is for positive current (Delta* psi = -mu0 R j_phi), so they use the oriented flux. Near
-     *    zero current the orientation stays +1; no step is skipped, which keeps the run time steady.
+     *    is for positive current (Delta* psi = -mu0 R j_phi), so they use the oriented flux, whose
+     *    sign follows ip. No step is skipped near zero current, which keeps the run time steady.
      */
-    orientation = (*ip < -SETTINGS_IP_MIN) ? -1.0 : 1.0;
+    orientation = (*ip < 0.0) ? -1.0 : 1.0;
     for (int32_t i = 0; i < N_GRID; i++)
     {
         workspace.psi_oriented[i] = orientation * psi[i];

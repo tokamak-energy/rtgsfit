@@ -118,7 +118,7 @@ Scalar algorithm settings.
 |---|---|---|---|---|---|
 | `PRESHOT.SETTINGS:XPT_FRACTION` | `SETTINGS_XPT_FRACTION` | scalar | float64 | dimensionless | boundary_psi = XPT_FRACTION xpt_psi[0] + (1 - XPT_FRACTION) axis_psi when diverted |
 | `PRESHOT.SETTINGS:TOLERANCE` | `SETTINGS_TOLERANCE` | scalar | float64 | dimensionless | Tolerance of the null finder and of boundary_psi == axis_psi |
-| `PRESHOT.SETTINGS:IP_MIN` | `SETTINGS_IP_MIN` | scalar | float64 | ampere | Smallest |ip| with a current centroid; flux orientation is reversed when ip < -IP_MIN |
+| `PRESHOT.SETTINGS:IP_MIN` | `SETTINGS_IP_MIN` | scalar | float64 | ampere | Smallest |ip| with a current centroid |
 
 ### `PRESHOT.COIL`
 

@@ -284,7 +284,7 @@ The [analytic derivation](analytic_solution/analytic_solution.pdf) uses the same
 Sections 4.7 to 4.9 assume that `psi` is largest on the magnetic axis, as it is for positive plasma
 current. For either sign of current they work on the oriented flux
 
-    orientation = -1 if ip < -SETTINGS:IP_MIN, else +1
+    orientation = -1 if ip < 0, else +1
     psi_oriented = orientation psi
 
 and `psi` below means `psi_oriented`. The outputs `psi`, `axis_psi`, `boundary_psi` and `xpt_psi` are

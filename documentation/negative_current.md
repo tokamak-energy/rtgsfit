@@ -14,7 +14,7 @@ The axis, x-point, boundary and core searches (sections 4.7 to 4.9) are not line
 `Δ* psi = -2 pi mu0 R j_phi`. For negative current `psi` is smallest on the axis. Rather than
 changing every comparison, `rtgsfit()` gives those steps the oriented flux:
 
-    orientation  = -1 if ip < -SETTINGS:IP_MIN, else +1
+    orientation  = -1 if ip < 0, else +1
     psi_oriented = orientation psi
 
 | Step | Why the oriented flux is enough |
@@ -46,22 +46,22 @@ Positive-current results are bit-for-bit unchanged: multiplying by +1 is exact.
 `rtgsfit()` never returns early because the current is small. Every step runs at every call, so
 the run time does not depend on the plasma current; the PCS needs a steady cycle time.
 
-The orientation is +1 unless the current is clearly negative, `ip < -SETTINGS:IP_MIN`. When
-`|ip| <= SETTINGS:IP_MIN` the fit is dominated by noise and the sign of the current is not
-trustworthy. The results there should not be used for control, whatever the orientation:
+The orientation follows the sign of the fitted current, `ip < 0`, so the search is symmetric. When
+`|ip| <= SETTINGS:IP_MIN` the fit is dominated by noise and the sign of the current, and so the
+orientation, can change from call to call. That is harmless to the state, which is sign-neutral, but
+the results there should not be used for control, whatever the orientation:
 
 * At exactly zero plasma current there is usually no o-point, and the status is `NO_AXIS`
   (`test_zero_current_fails_cleanly`).
-* For `-IP_MIN <= ip < 0`, the search looks for a maximum where the plasma makes a minimum. It
-  usually finds no axis (`NO_AXIS`, and `psi_norm` and `mask` are kept from the last good call),
-  but it can report an o-point of the vacuum field instead.
+* At small current of either sign the search can report an o-point of the vacuum field instead of
+  the plasma's.
 
 Other choices are possible, and can be changed without touching the linear parts:
 
 | Policy | For | Against |
 |---|---|---|
-| `-1` if `ip < -IP_MIN` (implemented) | Unchanged for every `ip >= 0`; the orientation flips only for a clearly negative current | Asymmetric near zero: small negative currents are searched as positive |
-| `-1` if `ip < 0` | Symmetric; simplest to explain | The orientation follows noise near zero (harmless to the state, which is sign-neutral) |
+| `-1` if `ip < 0` (implemented) | Symmetric; simplest to explain | The orientation follows noise near zero (harmless to the state, which is sign-neutral) |
+| `-1` if `ip < -IP_MIN` | Unchanged for every `ip >= 0`; the orientation flips only for a clearly negative current | Asymmetric near zero: small negative currents are searched as positive |
 | Flag `NO_AXIS` when `|ip| <= IP_MIN`, after every step has run | The caller cannot use a near-zero equilibrium by mistake; timing unchanged | Hides equilibria the search did find; changes the v1 behaviour at small positive current |
 | Hysteresis on the orientation | Stable through noise | Needs state held by the caller, a new argument of `rtgsfit()` |
 
@@ -71,7 +71,8 @@ Other choices are possible, and can be changed without touching the linear parts
   equilibrium with every measurement and coil current negated at alternate calls, starting
   negative. `ip`, all fluxes, fields, `j_phi`, the DOF values and the predicted constraints are
   exactly negated. The axis, x-point positions, mask, normalised flux, boundary outline, chi-square
-  and status are bit-for-bit identical.
+  and status are bit-for-bit identical. It repeats this at 500 A, below `SETTINGS:IP_MIN`, where
+  the orientation still follows the sign of `ip`.
 * `tests/test_separatrix.py` runs the diverted and limited separatrix tests with `psi` negated.
 * `tests/test_analytic_replay.py::test_zero_current_fails_cleanly` checks zero current.
 

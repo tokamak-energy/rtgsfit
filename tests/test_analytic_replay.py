@@ -272,24 +272,34 @@ UNCHANGED_KEYS = (
 )
 
 
-def test_negative_current_is_the_exact_mirror(analytic_results: Results, analytic_preshot: Preshot) -> None:
+@pytest.mark.parametrize("scale", [1.0, 5e-4])
+def test_negative_current_is_the_exact_mirror(
+    scale: float, analytic_results: Results, analytic_preshot: Preshot
+) -> None:
     """Negating every measurement and coil current negates the current and the flux, and nothing else.
 
     The sign is reversed at every call, starting negative: `psi_norm` and `mask`, carried from one call to the
     next, do not depend on the sign. rtgsfit() is linear up to the axis and boundary search, which then works on
     -psi; negation is exact in floating point, so each slice is a bit-for-bit mirror of the positive replay.
+    At 5e-4 of the current, 500 A, |ip| is below SETTINGS:IP_MIN, and the orientation still follows its sign.
     """
     settings = load_settings("analytic")
     signals = read_signals(settings, analytic_preshot)
+    signals = Signals(signals.time, scale * signals.mag_signal, scale * signals.coil_signal)
+    positive = analytic_results
+    if scale != 1.0:
+        positive = replay(settings, preshot=analytic_preshot, signals=signals, verbose=False)
+        assert_array_equal(positive["GLOBAL.STATUS"], 0)
+        assert np.all(np.abs(positive["GLOBAL.IP"]) < analytic_preshot["SETTINGS:IP_MIN"])
     sign = np.where(np.arange(len(signals.time)) % 2 == 0, -1.0, 1.0)
     mirrored = Signals(signals.time, sign[:, None] * signals.mag_signal, sign[:, None] * signals.coil_signal)
     results = replay(settings, preshot=analytic_preshot, signals=mirrored, verbose=False)
     assert_array_equal(np.sign(results["GLOBAL.IP"]), sign)
     for key in NEGATED_KEYS:
-        expected = analytic_results[key]
+        expected = positive[key]
         assert_array_equal(results[key], sign.reshape(-1, *[1] * (expected.ndim - 1)) * expected, err_msg=key)
     for key in UNCHANGED_KEYS:
-        assert_array_equal(results[key], analytic_results[key], err_msg=key)
+        assert_array_equal(results[key], positive[key], err_msg=key)
 
 
 def test_wrong_input_shape_is_rejected(analytic_preshot: Preshot) -> None:

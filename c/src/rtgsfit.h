@@ -58,7 +58,7 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  *
  * Either sign of plasma current is supported. The axis, x-point, boundary and core searches work
  * on the oriented flux orientation * psi, which is largest on the magnetic axis: orientation is -1
- * when ip < -SETTINGS:IP_MIN and +1 otherwise. No step is skipped because the current is small,
+ * when ip < 0 and +1 otherwise. No step is skipped because the current is small,
  * which keeps the run time steady. All flux outputs are physical (not oriented) flux.
  *
  * Inputs and outputs (the result of one iteration is the starting guess of the next):
