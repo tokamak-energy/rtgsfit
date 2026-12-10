@@ -59,6 +59,7 @@ def migrate_legacy_preshot(groups: dict[str, dict[str, Any]]) -> dict[str, dict[
     """Convert earlier preshot names/basis contracts without changing the original mapping."""
     groups = _migrate_legacy_names(groups)
     groups = _migrate_legacy_poisson(groups)
+    groups = _migrate_legacy_ip_sign(groups)
     if not any(old_name in groups.get("FIT", {}) for old_name in LEGACY_FIT_GREENS.values()):
         return groups
     groups = {group: dict(nodes) for group, nodes in groups.items()}
@@ -143,6 +144,15 @@ def _migrate_legacy_poisson(groups: dict[str, dict[str, Any]]) -> dict[str, dict
         del groups["POISSON"][name]
     groups["POISSON"]["R_PLUS"] = r_plus
     groups["POISSON"]["R_MINUS"] = r_minus
+    return groups
+
+
+def _migrate_legacy_ip_sign(groups: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Every preshot written before SETTINGS:IP_SIGN is for positive plasma current."""
+    if "IP_SIGN" in groups.get("SETTINGS", {}):
+        return groups
+    groups = {group: dict(nodes) for group, nodes in groups.items()}
+    groups.setdefault("SETTINGS", {})["IP_SIGN"] = np.float64(1.0)
     return groups
 
 
@@ -260,6 +270,8 @@ class Preshot:
         for name in ("R_PLUS", "R_MINUS"):
             if not np.all(self.groups["POISSON"][name][1:-1] > 0.0):
                 raise PreshotError(f"PRESHOT.POISSON:{name} must be positive inside the grid")
+        if float(self["SETTINGS:IP_SIGN"]) not in (1.0, -1.0):
+            raise PreshotError("PRESHOT.SETTINGS:IP_SIGN must be +1 or -1")
         fit_target_names = self.groups["FIT"]["TARGET_NAMES"]
         if fit_target_names[: sizes["N_CONSTRAINT"]] != self.groups["CONSTRAINT"]["NAMES"]:
             raise PreshotError("the first N_CONSTRAINT PRESHOT.FIT:TARGET_NAMES must be PRESHOT.CONSTRAINT:NAMES")
@@ -481,6 +493,7 @@ class PreshotInputs:
     xpt_fraction: float
     tolerance: float
     ip_min: float
+    ip_sign: int
     n_xpt_max: int
     settings_json: str
     source: str
@@ -568,6 +581,7 @@ def assemble_preshot(inputs: PreshotInputs) -> Preshot:
         },
         "SETTINGS": {
             "XPT_FRACTION": f64(inputs.xpt_fraction), "TOLERANCE": f64(inputs.tolerance), "IP_MIN": f64(inputs.ip_min),
+            "IP_SIGN": f64(inputs.ip_sign),
         },
         "COIL": {
             "NAMES": list(inputs.coil_names), "COIL_SIGNALS": list(inputs.coil_signals),

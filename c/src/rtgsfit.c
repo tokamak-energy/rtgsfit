@@ -379,7 +379,7 @@ int32_t rtgsfit(const double constraint_measured[],
     const struct rtgsfit_grid grid = preshot_grid();
     const struct poisson_operator poisson = preshot_poisson_operator();
     int32_t status = RTGSFIT_OK;
-    /* -1 for negative plasma current: steps 9 to 12 then work on -psi (see rtgsfit.h). */
+    /* SETTINGS_IP_SIGN from step 9 on, which then works on SETTINGS_IP_SIGN * psi (see rtgsfit.h). */
     double orientation = 1.0;
 
     *xpt_n = 0;
@@ -513,10 +513,12 @@ int32_t rtgsfit(const double constraint_measured[],
 
     /*
      * 9. Magnetic axis and x-points. Steps 9 to 12 assume that psi is largest on the axis, as it
-     *    is for positive current (Delta* psi = -mu0 R j_phi), so they use the oriented flux, whose
-     *    sign follows ip. No step is skipped near zero current, which keeps the run time steady.
+     *    is for positive current (Delta* psi = -mu0 R j_phi), so they use the oriented flux
+     *    SETTINGS_IP_SIGN * psi. The sign is fixed before the pulse, not taken from ip: a fitted
+     *    current of the other sign, such as vessel current after the plasma has gone, finds no
+     *    plasma. No step is skipped near zero current, which keeps the run time steady.
      */
-    orientation = (*ip < 0.0) ? -1.0 : 1.0;
+    orientation = SETTINGS_IP_SIGN;
     for (int32_t i = 0; i < N_GRID; i++)
     {
         workspace.psi_oriented[i] = orientation * psi[i];

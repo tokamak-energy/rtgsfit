@@ -89,6 +89,8 @@ extern const double SETTINGS_XPT_FRACTION;
 extern const double SETTINGS_TOLERANCE;
 /* [A] smallest |ip| with a current centroid */
 extern const double SETTINGS_IP_MIN;
+/* sign of the plasma current, +1 or -1: the axis is the extremum of SETTINGS_IP_SIGN * psi */
+extern const double SETTINGS_IP_SIGN;
 
 _Static_assert(N_GRID == N_R * N_Z, "N_GRID must equal N_R * N_Z");
 _Static_assert(N_EDGE == 2 * N_R + 2 * N_Z - 4, "N_EDGE must equal 2 N_R + 2 N_Z - 4");

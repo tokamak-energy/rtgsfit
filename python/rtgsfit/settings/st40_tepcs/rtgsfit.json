@@ -7,11 +7,12 @@
             "xpt_fraction": 0.999,
             "tolerance": 1e-10,
             "ip_min": 1000.0,
+            "ip_sign": 1,
             "n_xpt_max": 50
         },
         "rtgsfit_mdsplus": {
             "pulse": 99000230,
-            "run_name": "PRESHOT13",
+            "run_name": "PRESHOT18",
             "legacy_schema": false
         }
     },

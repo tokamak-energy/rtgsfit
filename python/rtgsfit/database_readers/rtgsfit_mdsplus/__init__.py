@@ -1,6 +1,6 @@
 """Read the preshot from the RTGSFIT MDSplus tree (TE network only).
 
-Settings, `preshot/rtgsfit_mdsplus/`: `pulse` (e.g. 99_000_230), `run_name` (e.g. `PRESHOT13`) and
+Settings, `preshot/rtgsfit_mdsplus/`: `pulse` (e.g. 99_000_230), `run_name` (e.g. `PRESHOT18`) and
 optionally `server` (default `smaug`). The preshot is written there by
 `python -m rtgsfit preshot <settings>` with the `rtgsfit_mdsplus` writer.
 
@@ -43,7 +43,7 @@ def read_mdsplus_nodes(
     """Read `nodes` of `\\RTGSFIT::TOP.<run_name>` into a nested dictionary.
 
     A preshot written before POISSON:R_PLUS, R_MINUS existed has the LU factors instead; those are
-    read so that `Preshot.from_nested` can migrate them.
+    read so that `Preshot.from_nested` can migrate them. It also migrates a missing SETTINGS:IP_SIGN.
     """
     import mdsthin
 
@@ -63,6 +63,8 @@ def read_mdsplus_nodes(
             try:
                 value = connection.get(path).data()
             except mdsthin.exceptions.TreeNNF:
+                if node_path == ("PRESHOT", "SETTINGS", "IP_SIGN"):
+                    continue
                 if node_path[:2] != ("PRESHOT", "POISSON") or node_path[2] not in ("R_PLUS", "R_MINUS"):
                     raise
                 if "LOWER_BAND" in nested.get("PRESHOT", {}).get("POISSON", {}):

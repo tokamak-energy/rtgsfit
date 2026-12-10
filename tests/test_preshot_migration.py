@@ -72,6 +72,21 @@ def test_preshot_without_dof_units_requires_rebuild(analytic_preshot: Preshot) -
         Preshot.from_nested(old)
 
 
+def test_preshot_without_ip_sign_is_for_positive_current(analytic_preshot: Preshot) -> None:
+    old = deepcopy(analytic_preshot.groups)
+    old["SETTINGS"]["IP_SIGN"] = np.float64(-1.0)
+    assert Preshot.from_nested(old)["SETTINGS:IP_SIGN"] == -1.0
+    del old["SETTINGS"]["IP_SIGN"]
+    assert Preshot.from_nested(old)["SETTINGS:IP_SIGN"] == 1.0
+
+
+def test_ip_sign_must_be_plus_or_minus_one(analytic_preshot: Preshot) -> None:
+    old = deepcopy(analytic_preshot.groups)
+    old["SETTINGS"]["IP_SIGN"] = np.float64(0.0)
+    with pytest.raises(PreshotError, match="IP_SIGN must be"):
+        Preshot.from_nested(old)
+
+
 def test_unknown_legacy_units_are_rejected(analytic_preshot: Preshot) -> None:
     old = legacy_groups(analytic_preshot)
     old["INFO"]["SOURCE"] = "unknown model"

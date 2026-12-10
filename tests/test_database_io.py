@@ -352,10 +352,10 @@ def test_generator_writes_to_long_output_directory(analytic_preshot: Preshot, tm
 def test_mdsplus_generator_reads_what_python_reads(tmp_path: Path) -> None:
     """`make SHOT=... RUN_NAME=...` (the PCS, no Python) generates the same C as the preshot file route.
 
-    Reads the private RTGSFIT 52000230 TEST05 fixture, separate from the PCS-mock example.
+    Reads the private RTGSFIT 52000230 TEST07 fixture, separate from the PCS-mock example.
     This test never writes to MDSplus or reads the shared PCS preshot.
     """
-    pulse, run_name = 52_000_230, "TEST05"
+    pulse, run_name = 52_000_230, "TEST07"
     groups = read_mdsplus_nodes(pulse, run_name, dd.COMPILED_NODES)["PRESHOT"]
 
     class CNodes:

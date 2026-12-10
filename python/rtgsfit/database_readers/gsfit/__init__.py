@@ -407,6 +407,7 @@ def preshot_inputs(controller: Any, settings: Settings, source: str) -> PreshotI
         xpt_fraction=boundary["xpt_fraction"],
         tolerance=boundary["tolerance"],
         ip_min=boundary["ip_min"],
+        ip_sign=boundary["ip_sign"],
         n_xpt_max=boundary["n_xpt_max"],
         settings_json=settings.json_text,
         source=source,

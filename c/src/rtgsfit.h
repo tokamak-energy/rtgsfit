@@ -56,10 +56,11 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES:
  *                             COIL:SIGNAL2COIL @ coil_signal
  *
- * Either sign of plasma current is supported. The axis, x-point, boundary and core searches work
- * on the oriented flux orientation * psi, which is largest on the magnetic axis: orientation is -1
- * when ip < 0 and +1 otherwise. No step is skipped because the current is small,
- * which keeps the run time steady. All flux outputs are physical (not oriented) flux.
+ * Either sign of plasma current is supported, fixed before the pulse by PRESHOT.SETTINGS:IP_SIGN.
+ * The axis, x-point, boundary and core searches work on the oriented flux SETTINGS:IP_SIGN * psi,
+ * which is largest on the magnetic axis; a fitted current of the other sign finds no plasma.
+ * No step is skipped because the current is small, which keeps the run time steady. All flux
+ * outputs are physical (not oriented) flux.
  *
  * Inputs and outputs (the result of one iteration is the starting guess of the next):
  *   psi_norm                  normalised poloidal flux on the grid: 0 on the axis, 1 on the boundary

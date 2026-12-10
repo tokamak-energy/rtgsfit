@@ -31,6 +31,7 @@ from rtgsfit.replay import read_preshot
 from rtgsfit.replay import read_signals
 from rtgsfit.replay import replay
 from rtgsfit.results import Results
+from rtgsfit.settings import Settings
 from rtgsfit.settings import load_settings
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -272,34 +273,40 @@ UNCHANGED_KEYS = (
 )
 
 
-@pytest.mark.parametrize("scale", [1.0, 5e-4])
-def test_negative_current_is_the_exact_mirror(
-    scale: float, analytic_results: Results, analytic_preshot: Preshot
-) -> None:
-    """Negating every measurement and coil current negates the current and the flux, and nothing else.
+def _with_ip_sign(preshot: Preshot, ip_sign: float) -> Preshot:
+    groups = preshot.to_nested()["PRESHOT"]
+    groups["SETTINGS"]["IP_SIGN"] = np.float64(ip_sign)
+    return Preshot(groups)
 
-    The sign is reversed at every call, starting negative: `psi_norm` and `mask`, carried from one call to the
-    next, do not depend on the sign. rtgsfit() is linear up to the axis and boundary search, which then works on
-    -psi; negation is exact in floating point, so each slice is a bit-for-bit mirror of the positive replay.
-    At 5e-4 of the current, 500 A, |ip| is below SETTINGS:IP_MIN, and the orientation still follows its sign.
-    """
+
+def _negated_signals(preshot: Preshot) -> tuple[Settings, Signals]:
     settings = load_settings("analytic")
-    signals = read_signals(settings, analytic_preshot)
-    signals = Signals(signals.time, scale * signals.mag_signal, scale * signals.coil_signal)
-    positive = analytic_results
-    if scale != 1.0:
-        positive = replay(settings, preshot=analytic_preshot, signals=signals, verbose=False)
-        assert_array_equal(positive["GLOBAL.STATUS"], 0)
-        assert np.all(np.abs(positive["GLOBAL.IP"]) < analytic_preshot["SETTINGS:IP_MIN"])
-    sign = np.where(np.arange(len(signals.time)) % 2 == 0, -1.0, 1.0)
-    mirrored = Signals(signals.time, sign[:, None] * signals.mag_signal, sign[:, None] * signals.coil_signal)
-    results = replay(settings, preshot=analytic_preshot, signals=mirrored, verbose=False)
-    assert_array_equal(np.sign(results["GLOBAL.IP"]), sign)
+    signals = read_signals(settings, preshot)
+    return settings, Signals(signals.time, -signals.mag_signal, -signals.coil_signal)
+
+
+def test_negative_current_is_the_exact_mirror(analytic_results: Results, analytic_preshot: Preshot) -> None:
+    """With SETTINGS:IP_SIGN = -1, negating every measurement and coil current negates the current and the flux.
+
+    rtgsfit() is linear up to the axis and boundary search, which then works on -psi; negation is exact in
+    floating point, so each slice is a bit-for-bit mirror of the positive replay.
+    """
+    preshot = _with_ip_sign(analytic_preshot, -1.0)
+    settings, signals = _negated_signals(preshot)
+    results = replay(settings, preshot=preshot, signals=signals, verbose=False)
+    assert np.all(results["GLOBAL.IP"] < 0.0)
     for key in NEGATED_KEYS:
-        expected = positive[key]
-        assert_array_equal(results[key], sign.reshape(-1, *[1] * (expected.ndim - 1)) * expected, err_msg=key)
+        assert_array_equal(results[key], -analytic_results[key], err_msg=key)
     for key in UNCHANGED_KEYS:
-        assert_array_equal(results[key], positive[key], err_msg=key)
+        assert_array_equal(results[key], analytic_results[key], err_msg=key)
+
+
+def test_current_of_the_other_sign_finds_no_plasma(analytic_preshot: Preshot) -> None:
+    """A fitted current against SETTINGS:IP_SIGN, such as vessel current after the plasma has gone, is not a plasma."""
+    settings, signals = _negated_signals(analytic_preshot)
+    results = replay(settings, preshot=analytic_preshot, signals=signals, verbose=False)
+    assert np.all(results["GLOBAL.IP"] < 0.0)
+    assert np.all(results["GLOBAL.STATUS"] != 0)
 
 
 def test_wrong_input_shape_is_rejected(analytic_preshot: Preshot) -> None:

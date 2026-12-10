@@ -193,6 +193,7 @@ static const struct rtgsfit_capture_variable compiled_nodes[] = {
                    &SETTINGS_XPT_FRACTION),
     CAPTURE_SCALAR("PRESHOT/SETTINGS", "TOLERANCE", RTGSFIT_CAPTURE_FLOAT64, &SETTINGS_TOLERANCE),
     CAPTURE_SCALAR("PRESHOT/SETTINGS", "IP_MIN", RTGSFIT_CAPTURE_FLOAT64, &SETTINGS_IP_MIN),
+    CAPTURE_SCALAR("PRESHOT/SETTINGS", "IP_SIGN", RTGSFIT_CAPTURE_FLOAT64, &SETTINGS_IP_SIGN),
     CAPTURE_NODE("PRESHOT/CONSTRAINT",
                  "NAMES",
                  RTGSFIT_CAPTURE_STRING,
@@ -293,6 +294,7 @@ static const struct
     {"PRESHOT/SETTINGS", "XPT_FRACTION"},
     {"PRESHOT/SETTINGS", "TOLERANCE"},
     {"PRESHOT/SETTINGS", "IP_MIN"},
+    {"PRESHOT/SETTINGS", "IP_SIGN"},
     {"PRESHOT/COIL", "NAMES"},
     {"PRESHOT/COIL", "COIL_SIGNALS"},
     {"PRESHOT/COIL", "SIGNAL2COIL"},
@@ -333,7 +335,7 @@ enum
 };
 _Static_assert(sizeof(root_group_info) / sizeof(root_group_info[0]) == N_ROOT_GROUPS,
                "capture root-group IDs must cover the root-group table");
-_Static_assert(N_PRESHOT_NODES + RTGSFIT_SIZE_COUNT == 60,
+_Static_assert(N_PRESHOT_NODES + RTGSFIT_SIZE_COUNT == 61,
                "capture preshot order must cover the complete data dictionary");
 _Static_assert(N_COMPILED_NODES == N_PRESHOT_NODES,
                "capture writer must compile every non-size preshot node");

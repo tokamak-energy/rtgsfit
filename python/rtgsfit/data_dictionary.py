@@ -357,6 +357,13 @@ def _preshot_nodes() -> list[Node]:
             "ampere",
             "Smallest |ip| with a current centroid",
         ),
+        p(
+            "SETTINGS",
+            "IP_SIGN",
+            "NUMERIC",
+            "dimensionless",
+            "Sign of the plasma current, +1 or -1, set before the pulse; the axis is the extremum of IP_SIGN psi",
+        ),
         # Not used by C: needed to build the inputs to rtgsfit() and to start the first iteration.
         p(
             "COIL",

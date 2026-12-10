@@ -6,6 +6,7 @@
             "xpt_fraction": 0.99,
             "tolerance": 1e-10,
             "ip_min": 1000.0,
+            "ip_sign": 1,
             "n_xpt_max": 50
         }
     },

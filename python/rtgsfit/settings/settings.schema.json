@@ -261,6 +261,10 @@
                     "description": "Boundary-separation and null-determinant tolerance; all newly built cases use total poloidal flux in Wb."
                 },
                 "ip_min": {"type": "number", "minimum": 0, "description": "Smallest |ip| [A] with a current centroid."},
+                "ip_sign": {
+                    "enum": [1, -1],
+                    "description": "Sign of the plasma current. A fitted current of the other sign, such as vessel current after the plasma has gone, finds no plasma."
+                },
                 "n_xpt_max": {"type": "integer", "minimum": 1}
             }
         },

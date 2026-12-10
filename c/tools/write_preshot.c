@@ -123,6 +123,7 @@ static const struct node
     {"SETTINGS", "XPT_FRACTION", FLOAT64, {NULL}},
     {"SETTINGS", "TOLERANCE", FLOAT64, {NULL}},
     {"SETTINGS", "IP_MIN", FLOAT64, {NULL}},
+    {"SETTINGS", "IP_SIGN", FLOAT64, {NULL}},
 };
 
 enum
@@ -1003,6 +1004,11 @@ int main(int argc, char *argv[])
     else
     {
         usage();
+    }
+    const double ip_sign = *(const double *)node_values(&preshot, "SETTINGS", "IP_SIGN");
+    if (ip_sign != 1.0 && ip_sign != -1.0)
+    {
+        fail("SETTINGS:IP_SIGN = %g; it must be +1 or -1", ip_sign);
     }
     compute_poisson_tables(&preshot);
     write_if_changed(output_dir, "preshot_sizes.h", write_sizes_header, &preshot);
