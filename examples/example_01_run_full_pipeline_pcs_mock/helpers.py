@@ -265,9 +265,9 @@ def _set_limits(axes: np.ndarray, preshot: Preshot) -> None:
 
 
 def _circuit(preshot: Preshot, i_coil: int) -> str:
-    """The current of coil `i_coil` from the PCS signals: row `i_coil` of COIL:SIGNAL2COIL."""
+    """The current of coil `i_coil` from the PCS signals: row `i_coil` of COIL:SIGNAL2CUR."""
     terms = []
-    for coefficient, signal in zip(preshot["COIL:SIGNAL2COIL"][i_coil], preshot["COIL:COIL_SIGNALS"], strict=True):
+    for coefficient, signal in zip(preshot["COIL:SIGNAL2CUR"][i_coil], preshot["COIL:COIL_SIGNALS"], strict=True):
         if coefficient != 0.0:
             sign = "-" if coefficient < 0 else "+"
             size = "" if abs(coefficient) == 1.0 else f"{abs(coefficient):g} "
@@ -319,12 +319,12 @@ def plot_signals(signals: Signals, preshot: Preshot) -> Figure:
     rows = np.flatnonzero(np.char.startswith(constraint_names, "I_ROG_"))
     lines = ax.plot(time_ms, signals.constraint_measured(preshot)[:, rows] * 1e-3, lw=0.8)
     ax.legend(lines, [_short_name(name) for name in constraint_names[rows]], ncol=2, fontsize="small")
-    ax.set(title=f"Rogowski constraints ({len(rows)})\n= CONSTRAINT:REPLACEMENT mag_signal", ylabel="I [kA]")
+    ax.set(title=f"Rogowski constraints ({len(rows)})\n= CONSTRAINT:SIGNAL2CON mag_signal", ylabel="I [kA]")
 
     ax = axes[1, 2]
     lines = ax.plot(time_ms, signals.coil_current(preshot) * 1e-3, lw=1.0)
     ax.legend(lines, list(preshot["COIL:NAMES"]), ncol=2, fontsize="small")
-    ax.set(title="PF coil currents\n= COIL:SIGNAL2COIL coil_signal", ylabel="I [kA]")
+    ax.set(title="PF coil currents\n= COIL:SIGNAL2CUR coil_signal", ylabel="I [kA]")
     for ax in axes[1]:
         ax.set_xlabel("t [ms]")
     return fig

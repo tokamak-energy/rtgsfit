@@ -37,7 +37,7 @@ All paths in this table are relative to `python/rtgsfit/`.
 | `preshot.py` | Assemble/validate preshot matrices, initial state and generated C contract |
 | `library.py` | Build the active C library with make, reload it when rebuilt, check ctypes buffers, run one iteration, decode status; `isolated_build()` compiles in a private temporary copy of `c/` |
 | `replay.py` | Orchestrate input reading, iteration, offline collection, then output writers |
-| `ppac.py` | `RtgsfitReplay`: PPAC's post-shot replay of one ST40 pulse (stored preshot `PRESHOT20`, `st40_magrun16` signals over the PCS window, MDSplus write to `RUN01_POST`) |
+| `ppac.py` | `RtgsfitReplay`: PPAC's post-shot replay of one ST40 pulse (stored preshot `PRESHOT26`, `st40_magrun16` signals over the PCS window, MDSplus write to `RUN01_POST`) |
 | `capture.py` | ctypes bridge to the shared atomic C NetCDF writer, plus versioned solver-free readback |
 | `results.py` | Collect complete captured slices and validate the result dictionary |
 | `post_processing.py` | Offline fit diagnostics, poloidal fields, geometry and export-unit conversion |
@@ -45,7 +45,7 @@ All paths in this table are relative to `python/rtgsfit/`.
 | `settings/__init__.py` | Strict JSON parsing, schema validation, effective settings serialisation and overrides |
 | `settings/settings.schema.json` | Types, allowed values, descriptions and units shared by runtime validation and VS Code |
 | `settings/analytic/rtgsfit.json` | Self-contained circular analytic replay |
-| `settings/st40_magrun16/rtgsfit.json` | ST40 replay like GSFit: stored preshot `PRESHOT20` (built by GSFit) and MAG RUN16/PSU2COIL signals (default, PPAC) |
+| `settings/st40_magrun16/rtgsfit.json` | ST40 replay like GSFit: stored preshot `PRESHOT26` (built by GSFit) and MAG RUN16/PSU2COIL signals (default, PPAC) |
 | `settings/st40_magrun16/gsfit/` | GSFit's settings for the preshot: GSFIT RUN04's, with one p' and one FF' degree of freedom |
 | `settings/st40_tepcs/rtgsfit.json` | ST40 replay like the PCS: stored preshot and calibrated TEPCS signals; GSFit preshot builder |
 | `settings/freegsnke/rtgsfit.json` | FreeGSNKE example machine settings |
@@ -72,7 +72,7 @@ values; `argument_check.h`, `grid.h` and `preshot.h` are header-only contracts.
 | Stem in `c/src/` | Responsibility |
 |---|---|
 | `rtgsfit` | Wire the stages of one Picard update; sole consumer of compiled preshot constants |
-| `measurement_processing` | Subtract known coil response and weight the fit target |
+| `measurement_processing` | `prepare_fit_target()` subtracts the known coil response from the measured constraints, weights them and appends zero regularisation targets |
 | `current_basis` | Form the three current-density basis functions from the previous good state |
 | `least_squares` | Allocation-free LAPACK SVD solve and classification of raw LAPACK info |
 | `finite_difference` | Checked grid derivatives and interpolation |
@@ -97,7 +97,8 @@ values; `argument_check.h`, `grid.h` and `preshot.h` are header-only contracts.
 | `singular_values`, `rank`, `least_squares_work` | SVD diagnostics and caller-owned LAPACK scratch storage |
 | `basis` | Three current-density basis arrays; constructed from the previous `psi_norm` and `mask` |
 | `constraint_coil` | Known coil response at each fitted magnetic constraint |
-| `constraint_measured` | Input of `rtgsfit()`: sensor-replaced measurements, `CONSTRAINT:REPLACEMENT @ mag_signal`, applied by the caller; length `N_CONSTRAINT` |
+| `constraint_measured` | Input of `rtgsfit()`: `CONSTRAINT:SIGNAL2CON @ mag_signal`, applied by the caller; length `N_CONSTRAINT` |
+| `coil_current` | Input of `rtgsfit()`: `COIL:SIGNAL2CUR @ coil_signal`, applied by the caller; length `N_COIL` |
 | `mag_signal` | Raw PCS magnetic signals, including extra replacement signals; length `N_MAG_SIGNAL`. Python and PCS only: C never sees them |
 | `psi_plasma` | Plasma contribution before adding known coil and fitted passive flux |
 | `limiter_psi` | Candidate boundary flux on visible limiter points |

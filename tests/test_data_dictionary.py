@@ -73,7 +73,7 @@ def test_csv_help_identifies_array_dimensions() -> None:
         key = "data" + "".join(f"['{name}']" for name in node.path)
         assert ("Dimensions:" in descriptions[key]) == bool(node.shape), node.mds_path
     assert descriptions["data['PROFILES_2D']['R_Z']['PSI']"].endswith("Dimensions: (len(:TIME), SIZES.N_Z, SIZES.N_R)")
-    assert descriptions["data['PRESHOT']['COIL']['SIGNAL2COIL']"].endswith(
+    assert descriptions["data['PRESHOT']['COIL']['SIGNAL2CUR']"].endswith(
         "Dimensions: (SIZES.N_COIL, len(COIL:COIL_SIGNALS))"
     )
 

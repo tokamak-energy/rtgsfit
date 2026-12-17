@@ -45,7 +45,7 @@ extern const char *const FIT_DOF_NAMES[N_FIT_DOF];
 extern const char *const FIT_DOF_UNITS[N_FIT_DOF];
 extern const char *const COIL_NAMES[N_COIL];
 extern const char *const COIL_COIL_SIGNALS[PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL)];
-extern const double COIL_SIGNAL2COIL[N_COIL * PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL)];
+extern const double COIL_SIGNAL2CUR[N_COIL * PRESHOT_AT_LEAST_ONE(N_COIL_SIGNAL)];
 extern const double INITIAL_PSI_NORM[N_GRID];
 extern const int32_t INITIAL_MASK[N_GRID];
 extern const char *const INFO_SETTINGS;
@@ -77,7 +77,7 @@ extern const double POISSON_UPPER[(N_R - 2) * (N_Z - 2)];
 
 /* CONSTRAINT: from the PCS measurements to the constraints */
 extern const double CONSTRAINT_G_COIL[N_CONSTRAINT * N_COIL];
-extern const double CONSTRAINT_REPLACEMENT[N_CONSTRAINT * N_MAG_SIGNAL];
+extern const double CONSTRAINT_SIGNAL2CON[N_CONSTRAINT * N_MAG_SIGNAL];
 
 /* FIT: the weighted least-squares problem, fit_matrix fit_dof = fit_target */
 extern const double FIT_WEIGHT[N_FIT_TARGET];
@@ -87,7 +87,7 @@ extern const double FIT_G_PASSIVE[N_FIT_TARGET * PRESHOT_AT_LEAST_ONE(N_PASSIVE)
 /* SETTINGS: scalar algorithm settings */
 extern const double SETTINGS_XPT_FRACTION;
 extern const double SETTINGS_TOLERANCE;
-/* [A] smallest |ip| with a current centroid */
+/* [A] smallest SETTINGS_IP_SIGN * ip of a plasma, and smallest |ip| with a current centroid */
 extern const double SETTINGS_IP_MIN;
 /* sign of the plasma current, +1 or -1: the axis is the extremum of SETTINGS_IP_SIGN * psi */
 extern const double SETTINGS_IP_SIGN;

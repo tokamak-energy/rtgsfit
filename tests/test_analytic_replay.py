@@ -38,6 +38,9 @@ DATA_DIR = Path(__file__).parent / "data"
 CONSTRAINT_GROUPS = ("FLUX_LOOP", "BP_PROBE", "ROGOWSKI")
 PSI_RTOL = 1e-2
 J_PHI_ATOL = 1e4  # the peak current density is about 3e6 A/m^2
+STATUS = {name: bit for bit, name in STATUS_FLAGS.items()}
+NO_AXIS = STATUS["NO_AXIS"]
+IP_BELOW_MIN = STATUS["IP_BELOW_MIN"]
 
 
 def _grid(results: Results) -> tuple[np.ndarray, np.ndarray]:
@@ -217,6 +220,8 @@ def _assert_matches_v1(results: Results, case: str) -> None:
             expected[: results["PRESHOT.SIZES.N_FLUX_LOOP"]] *= 2 * np.pi
         rtol = 1e-4
         atol = rtol * float(np.max(np.abs(expected))) if expected.size else 0.0
+        if key == "GLOBAL.STATUS":
+            value = value & ~IP_BELOW_MIN  # not in v1
         assert_allclose(value, expected, rtol=rtol, atol=atol, err_msg=key)
 
 
@@ -225,9 +230,8 @@ def test_matches_v1(analytic_preshot: Preshot) -> None:
 
 
 def test_zero_current_fails_cleanly(analytic_zero_results: Results) -> None:
-    """No plasma current: no magnetic axis, so every slice reports NO_AXIS and zero current."""
-    no_axis = next(bit for bit, name in STATUS_FLAGS.items() if name == "NO_AXIS")
-    assert_array_equal(analytic_zero_results["GLOBAL.STATUS"], no_axis)
+    """No plasma current: no magnetic axis, so every slice reports NO_AXIS and IP_BELOW_MIN, and zero current."""
+    assert_array_equal(analytic_zero_results["GLOBAL.STATUS"], NO_AXIS | IP_BELOW_MIN)
     assert_array_equal(analytic_zero_results["GLOBAL.IP"], 0.0)
     assert np.all(np.isnan(analytic_zero_results["BOUNDARY.MINOR_RADIUS"]))
 
@@ -273,9 +277,10 @@ UNCHANGED_KEYS = (
 )
 
 
-def _with_ip_sign(preshot: Preshot, ip_sign: float) -> Preshot:
+def _with_settings(preshot: Preshot, **settings: float) -> Preshot:
     groups = preshot.to_nested()["PRESHOT"]
-    groups["SETTINGS"]["IP_SIGN"] = np.float64(ip_sign)
+    for name, value in settings.items():
+        groups["SETTINGS"][name] = np.float64(value)
     return Preshot(groups)
 
 
@@ -291,7 +296,7 @@ def test_negative_current_is_the_exact_mirror(analytic_results: Results, analyti
     rtgsfit() is linear up to the axis and boundary search, which then works on -psi; negation is exact in
     floating point, so each slice is a bit-for-bit mirror of the positive replay.
     """
-    preshot = _with_ip_sign(analytic_preshot, -1.0)
+    preshot = _with_settings(analytic_preshot, IP_SIGN=-1.0)
     settings, signals = _negated_signals(preshot)
     results = replay(settings, preshot=preshot, signals=signals, verbose=False)
     assert np.all(results["GLOBAL.IP"] < 0.0)
@@ -306,7 +311,22 @@ def test_current_of_the_other_sign_finds_no_plasma(analytic_preshot: Preshot) ->
     settings, signals = _negated_signals(analytic_preshot)
     results = replay(settings, preshot=analytic_preshot, signals=signals, verbose=False)
     assert np.all(results["GLOBAL.IP"] < 0.0)
-    assert np.all(results["GLOBAL.STATUS"] != 0)
+    assert np.all(results["GLOBAL.STATUS"] & IP_BELOW_MIN)
+
+
+def test_too_little_current_keeps_the_last_equilibrium(analytic_results: Results, analytic_preshot: Preshot) -> None:
+    """With IP_MIN above the plasma current every step still runs, but psi_norm and mask keep the initial guess."""
+    preshot = _with_settings(analytic_preshot, IP_MIN=2.0 * float(np.max(analytic_results["GLOBAL.IP"])))
+    results = replay(load_settings("analytic"), preshot=preshot, verbose=False)
+    assert_array_equal(results["GLOBAL.STATUS"], IP_BELOW_MIN)
+    for key, initial in (("MASK", "INITIAL:MASK"), ("PSI_NORM", "INITIAL:PSI_NORM")):
+        output = results[f"PROFILES_2D.R_Z.{key}"]
+        expected = np.reshape(preshot[initial], output.shape[1:])
+        assert_array_equal(output, np.broadcast_to(expected, output.shape), err_msg=key)
+    # Every slice starts from the initial guess, so each is the first slice of the normal replay.
+    for key in ("PROFILES_2D.R_Z.PSI", "GLOBAL.IP", "GLOBAL.MAG_AXIS.R", "BOUNDARY.PSI"):
+        expected = analytic_results[key][0]
+        assert_array_equal(results[key], np.broadcast_to(expected, results[key].shape), err_msg=key)
 
 
 def test_wrong_input_shape_is_rejected(analytic_preshot: Preshot) -> None:
@@ -320,7 +340,7 @@ def test_wrong_input_shape_is_rejected(analytic_preshot: Preshot) -> None:
 
 
 def test_constraint_measured_applies_sensor_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The caller applies CONSTRAINT:REPLACEMENT before rtgsfit(): constraint_measured = REPLACEMENT @ mag_signal."""
+    """The caller applies CONSTRAINT:SIGNAL2CON before rtgsfit(): constraint_measured = SIGNAL2CON @ mag_signal."""
 
     def replace_first(inputs: PreshotInputs) -> Preshot:
         first, second, third = inputs.constraint_names[:3]
@@ -334,14 +354,14 @@ def test_constraint_measured_applies_sensor_replacement(monkeypatch: pytest.Monk
     assert_array_equal(signals.constraint_measured(preshot), [[0.5 * (1.0 + 2.0), *mag_signal]])
 
 
-def test_signal2coil_is_stored_coil_by_signal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """COIL:SIGNAL2COIL is stored [N_COIL, N_COIL_SIGNAL], like CONSTRAINT:REPLACEMENT."""
+def test_signal2cur_is_stored_coil_by_signal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """COIL:SIGNAL2CUR is stored [N_COIL, N_COIL_SIGNAL], like CONSTRAINT:SIGNAL2CON."""
 
     def two_signals(inputs: PreshotInputs) -> Preshot:
         return assemble_preshot(replace(inputs, coil_signals=["A", "B"], coil_matrix=np.array([[2.0, -1.0]])))
 
     monkeypatch.setattr(analytic, "assemble_preshot", two_signals)
     preshot = read_preshot(load_settings("analytic").copy_with({"analytic/grid/n_r": 9, "analytic/grid/n_z": 17}))
-    assert_array_equal(preshot["COIL:SIGNAL2COIL"], [[2.0, -1.0]])
+    assert_array_equal(preshot["COIL:SIGNAL2CUR"], [[2.0, -1.0]])
     signals = Signals(np.zeros(1), np.zeros((1, preshot.sizes["N_MAG_SIGNAL"])), np.array([[3.0, 4.0]]))
     assert_array_equal(signals.coil_current(preshot), [[2.0]])

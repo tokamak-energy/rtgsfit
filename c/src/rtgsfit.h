@@ -39,6 +39,7 @@ enum rtgsfit_status
     RTGSFIT_ERR_FIT_NO_CONVERGENCE = 512,    /* LAPACK did not converge (info > 0) */
     RTGSFIT_ERR_FIT_NONFINITE_INPUT = 1024,  /* fit_matrix or fit_target contains NaN or infinity */
     RTGSFIT_ERR_FIT_RESOURCE_FAILURE = 2048, /* LAPACK could not allocate workspace */
+    RTGSFIT_ERR_IP_BELOW_MIN = 4096, /* SETTINGS_IP_SIGN * ip < SETTINGS_IP_MIN: no plasma */
 };
 
 /* Classify LAPACK info as success, invalid argument or nonconvergence; retain raw info separately. */
@@ -50,17 +51,18 @@ int32_t rtgsfit_status_from_lapack_info(const int32_t info);
  * the plasma boundary.
  *
  * Inputs, which the caller computes from the PCS signals before the call (rtgsfit() applies
- * neither CONSTRAINT:REPLACEMENT nor COIL:SIGNAL2COIL):
+ * neither CONSTRAINT:SIGNAL2CON nor COIL:SIGNAL2CUR):
  *   constraint_measured       measured constraints after the sensor replacement, ordered as
- *                             PRESHOT.CONSTRAINT:NAMES: CONSTRAINT:REPLACEMENT @ mag_signal
+ *                             PRESHOT.CONSTRAINT:NAMES: CONSTRAINT:SIGNAL2CON @ mag_signal
  *   coil_current              PF coil currents [A], ordered as PRESHOT.COIL:NAMES:
- *                             COIL:SIGNAL2COIL @ coil_signal
+ *                             COIL:SIGNAL2CUR @ coil_signal
  *
  * Either sign of plasma current is supported, fixed before the pulse by PRESHOT.SETTINGS:IP_SIGN.
  * The axis, x-point, boundary and core searches work on the oriented flux SETTINGS:IP_SIGN * psi,
- * which is largest on the magnetic axis; a fitted current of the other sign finds no plasma.
- * No step is skipped because the current is small, which keeps the run time steady. All flux
- * outputs are physical (not oriented) flux.
+ * which is largest on the magnetic axis. All flux outputs are physical (not oriented) flux.
+ * A fitted current with SETTINGS:IP_SIGN * ip < SETTINGS:IP_MIN, too small or of the other sign,
+ * is not a plasma: the status includes RTGSFIT_ERR_IP_BELOW_MIN. No step is skipped because of
+ * the current, which keeps the run time steady.
  *
  * Inputs and outputs (the result of one iteration is the starting guess of the next):
  *   psi_norm                  normalised poloidal flux on the grid: 0 on the axis, 1 on the boundary

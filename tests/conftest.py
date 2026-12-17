@@ -128,6 +128,6 @@ def analytic_results(analytic_preshot: Preshot) -> Results:
 
 @pytest.fixture(scope="session")
 def analytic_zero_results(analytic_preshot: Preshot) -> Results:
-    """The analytic replay with no plasma current: every call must fail cleanly with NO_AXIS."""
+    """The analytic replay with no plasma current: every call must fail cleanly with NO_AXIS and IP_BELOW_MIN."""
     settings = load_settings("analytic").copy_with({"analytic/plasma/ip": 0.0})
     return replay(settings, preshot=analytic_preshot, verbose=False)

@@ -97,6 +97,27 @@ def test_write_rejects_mismatched_capture_metadata(native_capture: Capture, tmp_
         write_capture(tmp_path / "mismatched.nc", captured, library_path=library_path)
 
 
+def test_v5_capture_checks_original_mapping_names(native_capture: Capture, tmp_path: Path) -> None:
+    current = write_capture(tmp_path / "current.nc", native_capture)
+    path = tmp_path / "v5.nc"
+    old_names = {"SIGNAL2CON": "REPLACEMENT", "SIGNAL2CUR": "SIGNAL2COIL"}
+    with Dataset(current) as src, Dataset(path, "w") as dst:
+        dst.setncatts(src.__dict__)
+        dst.schema = "rtgsfit-capture-5"
+        for name, dim in src.dimensions.items():
+            dst.createDimension(name, len(dim))
+        for group in [src["INPUT"], src["OUTPUT"], *src["PRESHOT"].groups.values()]:
+            target = dst.createGroup(group.path)
+            for name, variable in group.variables.items():
+                key = old_names.get(name, name)
+                target.createVariable(key, variable.dtype, variable.dimensions)[...] = variable[...]
+    with pytest.raises(ValueError, match="preshot checksum"):
+        read_capture(path)
+    with Dataset(path, "r+") as file:
+        file.preshot_checksum = np.uint32(capture_module._full_preshot_checksum(native_capture.preshot, file.schema))
+    assert read_capture(path).preshot.content_hash() == native_capture.preshot.content_hash()
+
+
 def test_processing_native_units_once(native_capture: Capture, tmp_path: Path) -> None:
     captured = copy.deepcopy(native_capture)
     captured.preshot.groups["INFO"]["PSI_TO_WB"] = np.float64(2.0 * np.pi)

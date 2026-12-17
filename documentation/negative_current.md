@@ -44,22 +44,52 @@ before `SETTINGS:IP_SIGN` existed are read by Python with `IP_SIGN = +1`; the C 
 
 ## Current of the other sign
 
-A fitted current against `SETTINGS:IP_SIGN` finds no plasma: the search looks for the wrong
-extremum, and the status is usually `BOUNDARY_ABOVE_AXIS`. This is deliberate. After ST40 pulse
-14926 terminates (about 264 ms), the fit still finds about -15 kA, current in the vessel that the
-fit attributes to the plasma. With the orientation taken from the sign of `ip`, the replay of that
-pulse (example 01) reported a status-0 "plasma" at R = 0.68 m from 264 to 300 ms. With
-`IP_SIGN = +1` all of those calls fail, as they did before negative current was supported.
+A fitted current with `SETTINGS:IP_SIGN ip < SETTINGS:IP_MIN` (40 kA in the ST40 presets, 1 kA in
+the analytic and FreeGSNKE presets; see below), too
+small or of the other sign, is not a plasma, and the status includes `IP_BELOW_MIN` (4096). After
+ST40 pulse 14926 terminates (about 264 ms), the fit still finds about -15 kA, current in the vessel
+that the fit attributes to the plasma. With the orientation taken from the sign of `ip`, the replay
+of that pulse (example 01) reported a status-0 "plasma" at R = 0.68 m from 264 to 300 ms. With
+`IP_SIGN = +1` the search for the wrong extremum usually fails as well (`BOUNDARY_ABOVE_AXIS`), but
+not always: before `IP_BELOW_MIN` existed, 22 calls of the PCS-rate replay (1 ms) from 264 ms on had
+status 0. With it they are reported.
 
 ## Near zero current
 
-`rtgsfit()` never returns early because the current is small. Every step runs at every call, so
-the run time does not depend on the plasma current; the PCS needs a steady cycle time.
+`rtgsfit()` never returns early because of the current. Every step runs at every call, so the run
+time does not depend on the plasma current; the PCS needs a steady cycle time. When the status
+includes `IP_BELOW_MIN`, the core flood fill and the normalised flux still run but write into the
+workspace, so `mask` and `psi_norm` keep the last good equilibrium, as after any other error.
 
-* At exactly zero plasma current there is usually no o-point, and the status is `NO_AXIS`
-  (`test_zero_current_fails_cleanly`).
-* At small current the search can report an o-point of the vacuum field instead of the plasma's.
-  Status 0 alone does not prove that there is a plasma.
+* At exactly zero plasma current there is usually no o-point, and the status is
+  `NO_AXIS | IP_BELOW_MIN` (`test_zero_current_fails_cleanly`).
+* `IP_MIN` only stops currents below it. A current just above it can still be an o-point of the
+  vacuum field rather than a plasma: with `IP_MIN` = 1 kA, the replay of pulse 14926 found
+  `ip` = +1.7 kA and a core of two grid cells with status 0 at 510 ms. With 40 kA that call
+  reports `IP_BELOW_MIN`.
+
+## Choice of `IP_MIN` for ST40
+
+The ST40 presets (`st40_tepcs`, `st40_magrun16`; runs `PRESHOT21` to `PRESHOT26`) use 40 kA, the
+limit of the PCS supervisor: when the PFIT plasma current falls below 40 kA it moves to return to
+zero (RTZ), where only the PF coil-current controllers run and nothing uses the equilibrium. The
+PCS-rate replays (every 1 ms from 6 ms) of pulses 14296, 14810, 14816, 14850, 14910, 14922, 14925
+and 14926 with `IP_MIN` = 1, 30 and 40 kA showed:
+
+* Every pulse had at least 233 kA at 6 ms, so the first equilibrium is never delayed.
+* While the supervisor controlled the plasma, no call had `IP_BELOW_MIN` except in two pulses. In
+  14816 four calls in the disruption have it at every value. In 14850 the PFIT current fell to
+  35-45 kA while still in the GAPS state (the 40 kA limit applies only in the ramp-down), and the
+  fit's `ip` was about half of PFIT's. From 168 ms most calls had `BOUNDARY_ABOVE_AXIS`; with 1 kA
+  the others, from 201 ms, had status 0 with cores of 18-63 cm². 40 kA flags every call from
+  184 ms (30 kA: from 190 ms).
+* After RTZ, the calls with status 0 fall from 13 to 7 (14926) and from 13 to 9 (14910, 14922),
+  and the isolated late ones, such as 14926 at 510 ms, are reported.
+* The fitted `ip` is 5-17 kA above PFIT's in the ramp-down, so the status follows RTZ by a few
+  milliseconds: in 14926 the supervisor entered RTZ at 251 ms and `IP_BELOW_MIN` starts at 259 ms
+  (264 ms with 1 kA).
+
+`PRESHOT18` to `PRESHOT20` hold the same preshots with 1 kA.
 
 Other choices were considered:
 
@@ -78,7 +108,10 @@ Other choices were considered:
   axis, x-point positions, mask, normalised flux, boundary outline, chi-square and status are
   bit-for-bit identical.
 * `tests/test_analytic_replay.py::test_current_of_the_other_sign_finds_no_plasma` replays the
-  negated equilibrium with `SETTINGS:IP_SIGN = +1`; every call fails.
+  negated equilibrium with `SETTINGS:IP_SIGN = +1`; every call reports `IP_BELOW_MIN`.
+* `tests/test_analytic_replay.py::test_too_little_current_keeps_the_last_equilibrium` raises
+  `SETTINGS:IP_MIN` above the plasma current: every call still finds the axis and boundary, but
+  reports `IP_BELOW_MIN` and leaves `mask` and `psi_norm` at the initial guess.
 * `tests/test_separatrix.py` runs the diverted and limited separatrix tests with `psi` negated.
 * `tests/test_analytic_replay.py::test_zero_current_fails_cleanly` checks zero current.
 

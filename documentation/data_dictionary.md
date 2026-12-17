@@ -88,14 +88,14 @@ The discrete Grad-Shafranov operator.
 
 ### `PRESHOT.CONSTRAINT`
 
-Magnetic signals, sensor replacement and coil response.
+Magnetic signals, signal-to-constraint mapping and coil response.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
 | `PRESHOT.CONSTRAINT:NAMES` | `CONSTRAINT_NAMES` | `(SIZES.N_CONSTRAINT)` | str | dimensionless | Constraint names: flux loops, then Bp probes, then Rogowski coils |
 | `PRESHOT.CONSTRAINT:G_COIL` | `CONSTRAINT_G_COIL` | `(SIZES.N_CONSTRAINT, SIZES.N_COIL)` | float64 | mixed | Greens function: constraint value per unit coil current |
-| `PRESHOT.CONSTRAINT:REPLACEMENT` | `CONSTRAINT_REPLACEMENT` | `(SIZES.N_CONSTRAINT, SIZES.N_MAG_SIGNAL)` | float64 | dimensionless | Maps mag_signal to measured constraints; a faulty sensor can use a combination of signals |
-| `PRESHOT.CONSTRAINT:MAG_SIGNALS` | `CONSTRAINT_MAG_SIGNALS` | `(SIZES.N_MAG_SIGNAL)` | str | dimensionless | PCS magnetic signal names in REPLACEMENT column order |
+| `PRESHOT.CONSTRAINT:SIGNAL2CON` | `CONSTRAINT_SIGNAL2CON` | `(SIZES.N_CONSTRAINT, SIZES.N_MAG_SIGNAL)` | float64 | dimensionless | Maps magnetic signals to measured constraints: constraint_measured = SIGNAL2CON @ mag_signal |
+| `PRESHOT.CONSTRAINT:MAG_SIGNALS` | `CONSTRAINT_MAG_SIGNALS` | `(SIZES.N_MAG_SIGNAL)` | str | dimensionless | PCS magnetic signal names in SIGNAL2CON column order |
 
 ### `PRESHOT.FIT`
 
@@ -118,18 +118,18 @@ Scalar algorithm settings.
 |---|---|---|---|---|---|
 | `PRESHOT.SETTINGS:XPT_FRACTION` | `SETTINGS_XPT_FRACTION` | scalar | float64 | dimensionless | boundary_psi = XPT_FRACTION xpt_psi[0] + (1 - XPT_FRACTION) axis_psi when diverted |
 | `PRESHOT.SETTINGS:TOLERANCE` | `SETTINGS_TOLERANCE` | scalar | float64 | dimensionless | Tolerance of the null finder and of boundary_psi == axis_psi |
-| `PRESHOT.SETTINGS:IP_MIN` | `SETTINGS_IP_MIN` | scalar | float64 | ampere | Smallest |ip| with a current centroid |
+| `PRESHOT.SETTINGS:IP_MIN` | `SETTINGS_IP_MIN` | scalar | float64 | ampere | Smallest IP_SIGN ip of a plasma (else status IP_BELOW_MIN) and smallest |ip| with a current centroid |
 | `PRESHOT.SETTINGS:IP_SIGN` | `SETTINGS_IP_SIGN` | scalar | float64 | dimensionless | Sign of the plasma current, +1 or -1, set before the pulse; the axis is the extremum of IP_SIGN psi |
 
 ### `PRESHOT.COIL`
 
-PF coil circuits and the coil matrix that makes their currents from coil_signal.
+PF coil circuits and signal-to-current mapping.
 
 | Node | C name | Shape | Type | Unit | Description |
 |---|---|---|---|---|---|
 | `PRESHOT.COIL:NAMES` | `COIL_NAMES` | `(SIZES.N_COIL)` | str | dimensionless | PF coil circuit names |
-| `PRESHOT.COIL:COIL_SIGNALS` | `COIL_COIL_SIGNALS` | `(len(COIL:COIL_SIGNALS))` | str | dimensionless | PCS coil signal names in SIGNAL2COIL column order |
-| `PRESHOT.COIL:SIGNAL2COIL` | `COIL_SIGNAL2COIL` | `(SIZES.N_COIL, len(COIL:COIL_SIGNALS))` | float64 | dimensionless | Maps PCS signals to PF coil currents before the fit: coil_current = SIGNAL2COIL @ coil_signal |
+| `PRESHOT.COIL:COIL_SIGNALS` | `COIL_COIL_SIGNALS` | `(len(COIL:COIL_SIGNALS))` | str | dimensionless | PCS coil signal names in SIGNAL2CUR column order |
+| `PRESHOT.COIL:SIGNAL2CUR` | `COIL_SIGNAL2CUR` | `(SIZES.N_COIL, len(COIL:COIL_SIGNALS))` | float64 | dimensionless | Maps coil signals to PF coil currents: coil_current = SIGNAL2CUR @ coil_signal |
 
 ### `PRESHOT.INITIAL`
 
@@ -506,7 +506,7 @@ Inputs and settings.
 | `INPUT:PRESHOT_SRC` |  | scalar | str | dimensionless | Where the preshot was read from |
 | `INPUT:CODE_VERSION` |  | scalar | str | dimensionless | RT-GSFit version |
 | `INPUT:MAG_SIGNAL` |  | `(len(:TIME), SIZES.N_MAG_SIGNAL)` | float64 | mixed | PCS inputs in PRESHOT.CONSTRAINT:MAG_SIGNALS order |
-| `INPUT:COIL_SIGNAL` |  | `(len(:TIME), len(COIL:COIL_SIGNALS))` | float64 | ampere | PCS coil signals; coil_current = PRESHOT.COIL:SIGNAL2COIL @ coil_signal |
+| `INPUT:COIL_SIGNAL` |  | `(len(:TIME), len(COIL:COIL_SIGNALS))` | float64 | ampere | PCS coil signals; coil_current = PRESHOT.COIL:SIGNAL2CUR @ coil_signal |
 
 ### `TIMING`
 

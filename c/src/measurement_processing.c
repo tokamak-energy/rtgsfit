@@ -4,18 +4,18 @@
 
 #include "argument_check.h"
 
-int32_t measurement_processing_prepare(const double constraint_measured[],
-                                       const int32_t n_constraint_measured,
-                                       const double coil_current[],
-                                       const int32_t n_coil_current,
-                                       const double g_coil[],
-                                       const int32_t n_g_coil,
-                                       const double weight[],
-                                       const int32_t n_weight,
-                                       double constraint_coil[],
-                                       const int32_t n_constraint_coil,
-                                       double fit_target[],
-                                       const int32_t n_fit_target)
+int32_t prepare_fit_target(const double constraint_measured[],
+                           const int32_t n_constraint_measured,
+                           const double coil_current[],
+                           const int32_t n_coil_current,
+                           const double g_coil[],
+                           const int32_t n_g_coil,
+                           const double weight[],
+                           const int32_t n_weight,
+                           double constraint_coil[],
+                           const int32_t n_constraint_coil,
+                           double fit_target[],
+                           const int32_t n_fit_target)
 {
     const int32_t n_constraint = n_constraint_measured;
     RTGSFIT_CHECK_MIN_SIZE(n_coil_current, 1);

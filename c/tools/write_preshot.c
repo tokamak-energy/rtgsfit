@@ -20,7 +20,7 @@
  * The whole preshot is read before either file is written, and a file is replaced only when its
  * content changes, so that make recompiles only what changed.
  *
- * The preshot file is "RTGSFIT PRESHOT 3\n" and "N_COIL_SIGNAL <count>\n", then the numeric solver
+ * The preshot file is "RTGSFIT PRESHOT 4\n" and "N_COIL_SIGNAL <count>\n", then the numeric solver
  * nodes followed by capture metadata. Numeric values are raw little-endian bytes; strings are
  * length-prefixed UTF-8. The file ends with "END\n".
  */
@@ -116,7 +116,7 @@ static const struct node
     {"POISSON", "R_PLUS", FLOAT64, {"N_R"}},
     {"POISSON", "R_MINUS", FLOAT64, {"N_R"}},
     {"CONSTRAINT", "G_COIL", FLOAT64, {"N_CONSTRAINT", "N_COIL"}},
-    {"CONSTRAINT", "REPLACEMENT", FLOAT64, {"N_CONSTRAINT", "N_MAG_SIGNAL"}},
+    {"CONSTRAINT", "SIGNAL2CON", FLOAT64, {"N_CONSTRAINT", "N_MAG_SIGNAL"}},
     {"FIT", "WEIGHT", FLOAT64, {"N_FIT_TARGET"}},
     {"FIT", "G_GRID", FLOAT64, {"N_FIT_TARGET", "N_GRID"}},
     {"FIT", "G_PASSIVE", FLOAT64, {"N_FIT_TARGET", "N_PASSIVE"}},
@@ -146,7 +146,7 @@ static const struct node CAPTURE_NODES[] = {
     {"FIT", "DOF_UNITS", STRING, {"N_FIT_DOF"}},
     {"COIL", "NAMES", STRING, {"N_COIL"}},
     {"COIL", "COIL_SIGNALS", STRING, {"N_COIL_SIGNAL"}},
-    {"COIL", "SIGNAL2COIL", FLOAT64, {"N_COIL", "N_COIL_SIGNAL"}},
+    {"COIL", "SIGNAL2CUR", FLOAT64, {"N_COIL", "N_COIL_SIGNAL"}},
     {"INITIAL", "PSI_NORM", FLOAT64, {"N_GRID"}},
     {"INITIAL", "MASK", INT32, {"N_GRID"}},
     {"INFO", "SETTINGS", STRING, {NULL}},
@@ -199,6 +199,7 @@ struct source
     FILE *file;
     const char *path;
     const char *run_name;
+    int legacy_mappings;
 };
 
 _Noreturn static void fail(const char *format, ...) __attribute__((format(printf, 1, 2)));
@@ -481,6 +482,43 @@ static int32_t mdsplus_coil_signal_count(const char *run_name)
     }
     return count;
 }
+
+/* Select by node names, never by run number or a failed data read. */
+static int mdsplus_legacy_mapping(const char *run_name,
+                                  const char *group,
+                                  const char *name,
+                                  const char *old)
+{
+    char expression[MAX_TEXT];
+    const int n =
+        snprintf(expression,
+                 sizeof(expression),
+                 "SUM(GETNCI(\"\\\\RTGSFIT::TOP.%s.PRESHOT.%s:*\",\"NODE_NAME\")==\"%s\")"
+                 "+2*SUM(GETNCI(\"\\\\RTGSFIT::TOP.%s.PRESHOT.%s:*\",\"NODE_NAME\")==\"%s\")",
+                 run_name,
+                 group,
+                 name,
+                 run_name,
+                 group,
+                 old);
+    if (n < 0 || (size_t)n >= sizeof(expression))
+    {
+        fail("invalid preshot path for %s", run_name);
+    }
+    int dtype_long = DTYPE_LONG, null = 0, length = 0, matches = 0;
+    int descriptor = descr(&dtype_long, &matches, &null);
+    const int status = MdsValue(expression, &descriptor, &null, &length);
+    if (!(status & 1) || (matches != 1 && matches != 2))
+    {
+        fail("%s.PRESHOT.%s: expected exactly one of %s and %s (MDSplus status %d)",
+             run_name,
+             group,
+             name,
+             old,
+             status);
+    }
+    return matches == 2;
+}
 #endif
 
 static void read_node(struct source *source,
@@ -490,6 +528,17 @@ static void read_node(struct source *source,
                       const int64_t count,
                       void *values)
 {
+    if (source->legacy_mappings)
+    {
+        if (strcmp(name, "SIGNAL2CON") == 0)
+        {
+            name = "REPLACEMENT";
+        }
+        else if (strcmp(name, "SIGNAL2CUR") == 0)
+        {
+            name = "SIGNAL2COIL";
+        }
+    }
 #ifdef RTGSFIT_MDSPLUS
     if (source->run_name != NULL)
     {
@@ -646,10 +695,13 @@ static void read_preshot_file(const char *path, struct preshot *preshot)
         fail("cannot open %s: %s", path, strerror(errno));
     }
     char line[MAX_STRING_BYTES + 32];
-    if (fgets(line, sizeof(line), source.file) == NULL || strcmp(line, "RTGSFIT PRESHOT 3\n") != 0)
+    if (fgets(line, sizeof(line), source.file) == NULL ||
+        (strcmp(line, "RTGSFIT PRESHOT 4\n") != 0 && strcmp(line, "RTGSFIT PRESHOT 3\n") != 0))
     {
-        fail("%s is not an RT-GSFit preshot file (version 3); write it again from Python", path);
+        fail("%s is not an RT-GSFit preshot file (version 3 or 4); write it again from Python",
+             path);
     }
+    source.legacy_mappings = strcmp(line, "RTGSFIT PRESHOT 3\n") == 0;
     if (fgets(line, sizeof(line), source.file) == NULL ||
         sscanf(line, "N_COIL_SIGNAL %" SCNd32, &preshot->n_coil_signal) != 1 ||
         preshot->n_coil_signal < 0)
@@ -993,6 +1045,13 @@ int main(int argc, char *argv[])
         struct source source = {.file = NULL, .path = NULL, .run_name = argv[4]};
         mdsplus_read_source(source.run_name, preshot.source, sizeof(preshot.source));
         preshot.n_coil_signal = mdsplus_coil_signal_count(source.run_name);
+        source.legacy_mappings =
+            mdsplus_legacy_mapping(source.run_name, "CONSTRAINT", "SIGNAL2CON", "REPLACEMENT");
+        if (source.legacy_mappings !=
+            mdsplus_legacy_mapping(source.run_name, "COIL", "SIGNAL2CUR", "SIGNAL2COIL"))
+        {
+            fail("%s has mixed old and new signal mappings", source.run_name);
+        }
         read_preshot(&source, &preshot);
         read_capture_metadata(&source, &preshot);
         MdsDisconnect();

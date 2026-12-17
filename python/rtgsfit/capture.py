@@ -20,12 +20,14 @@ from rtgsfit.library import SliceResult
 from rtgsfit.library import _load_library
 from rtgsfit.library import build_library
 from rtgsfit.library import describe_status
+from rtgsfit.preshot import LEGACY_SIGNAL_MAPPINGS
 from rtgsfit.preshot import Preshot
 from rtgsfit.results import Results
 from rtgsfit.results import collect_results
 from rtgsfit.settings import parse_settings
 
-SCHEMA = "rtgsfit-capture-5"
+SCHEMA = "rtgsfit-capture-6"
+PREVIOUS_SCHEMA = "rtgsfit-capture-5"
 Spec = tuple[str, tuple[str, ...]]
 OUTPUTS: dict[str, Spec] = {
     "status": ("int32", ()),
@@ -72,11 +74,17 @@ class _CVariable(ctypes.Structure):
     ]
 
 
-def _full_preshot_checksum(preshot: Preshot) -> int:
+def _stored_name(group: str, name: str, schema: str) -> str:
+    return LEGACY_SIGNAL_MAPPINGS.get((group, name), name) if schema == PREVIOUS_SCHEMA else name
+
+
+def _full_preshot_checksum(preshot: Preshot, schema: str = SCHEMA) -> int:
     checksum = 0
     for node in dd.PRESHOT_NODES:
         _, group, name = node.path
-        checksum = zlib.crc32(node.key.encode() + b"\0", checksum)
+        # The checksum includes the original on-disk key, even when reading a v5 capture.
+        key = f"PRESHOT.{group}.{_stored_name(group, name, schema)}"
+        checksum = zlib.crc32(key.encode() + b"\0", checksum)
         checksum = zlib.crc32(node.dtype.encode() + b"\0", checksum)
         value = preshot[f"{group}:{name}"]
         if node.dtype == "str":
@@ -302,8 +310,12 @@ def read_capture(path: str | Path) -> Capture:
     """Read only the versioned v2 capture contract; legacy PCS files need an explicit converter."""
     with Dataset(Path(path).expanduser(), "r") as dataset:
         dataset.set_auto_mask(False)
-        if getattr(dataset, "schema", None) != SCHEMA:
-            raise ValueError(f"unsupported capture schema; expected {SCHEMA!r} (legacy PCS files are not v2 captures)")
+        schema = getattr(dataset, "schema", None)
+        if schema not in (SCHEMA, PREVIOUS_SCHEMA):
+            raise ValueError(
+                f"unsupported capture schema; expected {SCHEMA!r} or {PREVIOUS_SCHEMA!r} "
+                "(legacy PCS files are not v2 captures)"
+            )
         required = {
             "flux_convention",
             "settings_json",
@@ -324,7 +336,8 @@ def read_capture(path: str | Path) -> Capture:
             raise ValueError("capture has invalid time or timing dimensions")
         expected_groups: dict[str, set[str]] = {}
         for node in dd.PRESHOT_NODES:
-            expected_groups.setdefault(node.path[1], set()).add(node.path[2])
+            _, group, name = node.path
+            expected_groups.setdefault(group, set()).add(_stored_name(group, name, schema))
         if set(dataset["PRESHOT"].groups) != set(expected_groups) or dataset["PRESHOT"].variables:
             raise ValueError("capture PRESHOT groups do not match the data dictionary")
         for group, names in expected_groups.items():
@@ -335,7 +348,9 @@ def read_capture(path: str | Path) -> Capture:
             _, group, name = node.path
             if group not in dataset["PRESHOT"].groups:
                 raise ValueError(f"capture is missing PRESHOT/{group}")
-            value = _read_variable(dataset[f"PRESHOT/{group}"], name, (node.dtype, node.shape), sizes)
+            value = _read_variable(
+                dataset[f"PRESHOT/{group}"], _stored_name(group, name, schema), (node.dtype, node.shape), sizes
+            )
             dd.nested_set(nested, node.path, value)
         preshot = Preshot.from_nested(nested)
         expected_sizes = preshot.symbolic_sizes() | {"N_TIME": sizes["N_TIME"], "N_TIMING": len(TIMING_SECTIONS)}
@@ -343,17 +358,17 @@ def read_capture(path: str | Path) -> Capture:
             raise ValueError("capture dimensions do not match its preshot")
         if int(dataset.solver_checksum) != solver_preshot_checksum(preshot):
             raise ValueError("capture preshot does not match the solver checksum")
-        if int(dataset.preshot_checksum) != _full_preshot_checksum(preshot):
+        if int(dataset.preshot_checksum) != _full_preshot_checksum(preshot, schema):
             raise ValueError("capture preshot checksum does not match the embedded preshot")
         values = {name: _read_variable(dataset["INPUT"], name, spec, sizes) for name, spec in INPUTS.items()}
         signals = Signals(time=values["time"], mag_signal=values["mag_signal"], coil_signal=values["coil_signal"])
         _check_mapping(
-            values["constraint_measured"], signals.mag_signal, np.asarray(preshot["CONSTRAINT:REPLACEMENT"]).T,
-            "constraint_measured does not match CONSTRAINT:REPLACEMENT @ mag_signal",
+            values["constraint_measured"], signals.mag_signal, np.asarray(preshot["CONSTRAINT:SIGNAL2CON"]).T,
+            "constraint_measured does not match CONSTRAINT:SIGNAL2CON @ mag_signal",
         )  # fmt: skip
         _check_mapping(
-            values["coil_current"], signals.coil_signal, np.asarray(preshot["COIL:SIGNAL2COIL"]).T,
-            "coil_current does not match COIL:SIGNAL2COIL @ coil_signal",
+            values["coil_current"], signals.coil_signal, np.asarray(preshot["COIL:SIGNAL2CUR"]).T,
+            "coil_current does not match COIL:SIGNAL2CUR @ coil_signal",
         )  # fmt: skip
         outputs = {
             name: _read_variable(dataset["OUTPUT"], name, (dtype, ("N_TIME", *dims)), sizes)

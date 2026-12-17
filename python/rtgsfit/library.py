@@ -54,6 +54,7 @@ STATUS_FLAGS = {
     512: "FIT_NO_CONVERGENCE",
     1024: "FIT_NONFINITE_INPUT",
     2048: "FIT_RESOURCE_FAILURE",
+    4096: "IP_BELOW_MIN",
 }
 """`enum rtgsfit_status` in c/src/rtgsfit.h."""
 

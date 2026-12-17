@@ -50,6 +50,12 @@ LEGACY_FIT_GREENS = {
     ("FIT", "G_PASSIVE"): "A_PASSIVE",
 }
 
+# These two names changed together, with no transpose. COIL:MATRIX had different axes.
+LEGACY_SIGNAL_MAPPINGS = {
+    ("CONSTRAINT", "SIGNAL2CON"): "REPLACEMENT",
+    ("COIL", "SIGNAL2CUR"): "SIGNAL2COIL",
+}
+
 
 # Preshots written before the sine-transform Poisson solver store the LU factors of the operator.
 LEGACY_POISSON_NODES = ("LOWER_BAND", "UPPER_BAND", "PERMUTATION")
@@ -57,6 +63,12 @@ LEGACY_POISSON_NODES = ("LOWER_BAND", "UPPER_BAND", "PERMUTATION")
 
 def migrate_legacy_preshot(groups: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Convert earlier preshot names/basis contracts without changing the original mapping."""
+    if any(old in groups.get(group, {}) for (group, _), old in LEGACY_SIGNAL_MAPPINGS.items()):
+        groups = {group: dict(nodes) for group, nodes in groups.items()}
+        for (group, name), old in LEGACY_SIGNAL_MAPPINGS.items():
+            if old not in groups.get(group, {}) or name in groups[group]:
+                raise PreshotError(f"ambiguous or incomplete signal mappings at {group}:{old}")
+            groups[group][name] = groups[group].pop(old)
     groups = _migrate_legacy_names(groups)
     groups = _migrate_legacy_poisson(groups)
     groups = _migrate_legacy_ip_sign(groups)
@@ -418,7 +430,7 @@ class SensorReplacement:
 def replacement_matrix(
     constraint_names: Sequence[str], replacements: Sequence[SensorReplacement]
 ) -> tuple[FloatArray, list[str]]:
-    """Build `CONSTRAINT:REPLACEMENT` and `CONSTRAINT:MAG_SIGNALS`.
+    """Build `CONSTRAINT:SIGNAL2CON` and `CONSTRAINT:MAG_SIGNALS`.
 
     mag_signal holds the constraints that are not replaced, in order, followed by every sensor used in a
     replacement that is not already a constraint. Each constraint row is either a unit row or the
@@ -532,7 +544,7 @@ def assemble_preshot(inputs: PreshotInputs) -> Preshot:
     )
     fit_g_passive = g_fit_target_passive * weight[:, np.newaxis]
 
-    replacement, mag_signal_names = replacement_matrix(inputs.constraint_names, inputs.sensor_replacements)
+    mag_signal_to_constraint, mag_signal_names = replacement_matrix(inputs.constraint_names, inputs.sensor_replacements)
     fit_coefficient_names = [*PLASMA_DOF_NAMES, *inputs.passive_names]
     sizes = {
         "N_R": n_r, "N_Z": n_z, "N_GRID": n_grid, "N_EDGE": len(edge_r), "N_LIMITER": len(inputs.limiter_r),
@@ -565,7 +577,7 @@ def assemble_preshot(inputs: PreshotInputs) -> Preshot:
         "CONSTRAINT": {
             "NAMES": list(inputs.constraint_names),
             "G_COIL": np.asarray(inputs.g_constraint_coil, dtype=f64).reshape(n_constraint, -1),
-            "REPLACEMENT": replacement,
+            "SIGNAL2CON": mag_signal_to_constraint,
             "MAG_SIGNALS": mag_signal_names,
         },
         "FIT": {
@@ -585,7 +597,7 @@ def assemble_preshot(inputs: PreshotInputs) -> Preshot:
         },
         "COIL": {
             "NAMES": list(inputs.coil_names), "COIL_SIGNALS": list(inputs.coil_signals),
-            "SIGNAL2COIL": np.asarray(inputs.coil_matrix, dtype=f64).reshape(len(inputs.coil_names), -1),
+            "SIGNAL2CUR": np.asarray(inputs.coil_matrix, dtype=f64).reshape(len(inputs.coil_names), -1),
         },
         "INITIAL": {
             "PSI_NORM": np.asarray(inputs.initial_psi_norm, dtype=f64).ravel(),

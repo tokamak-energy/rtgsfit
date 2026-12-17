@@ -82,12 +82,14 @@ class Signals:
         )
 
     def constraint_measured(self, preshot: Preshot) -> FloatArray:
-        """[N_TIME, N_CONSTRAINT]: constraint_measured = PRESHOT.CONSTRAINT:REPLACEMENT @ mag_signal at each time."""
-        return self.mag_signal @ np.asarray(preshot["CONSTRAINT:REPLACEMENT"]).T
+        """[N_TIME, N_CONSTRAINT]: constraint_measured = PRESHOT.CONSTRAINT:SIGNAL2CON @ mag_signal at each time."""
+        mag_signal_to_constraint = np.asarray(preshot["CONSTRAINT:SIGNAL2CON"])
+        return self.mag_signal @ mag_signal_to_constraint.T
 
     def coil_current(self, preshot: Preshot) -> FloatArray:
-        """[N_TIME, N_COIL]: coil_current = PRESHOT.COIL:SIGNAL2COIL @ coil_signal at each time."""
-        return self.coil_signal @ np.asarray(preshot["COIL:SIGNAL2COIL"]).T
+        """[N_TIME, N_COIL]: coil_current = PRESHOT.COIL:SIGNAL2CUR @ coil_signal at each time."""
+        coil_signal_to_current = np.asarray(preshot["COIL:SIGNAL2CUR"])
+        return self.coil_signal @ coil_signal_to_current.T
 
 
 class PreshotReader(ABC):

@@ -54,10 +54,10 @@ See the [flux conventions](documentation/manual.md#2-conventions).
   handled, and the policy near zero current.
 * [Examples](examples/): Jupyter notebooks that run RT-GSFit step by step.
   [Example 01](examples/example_01_run_full_pipeline_pcs_mock/README.md) mocks the PCS pipeline:
-  read PRESHOT18, build C, replay recorded inputs, write/read a NetCDF capture, post-process and
+  read PRESHOT21, build C, replay recorded inputs, write/read a NetCDF capture, post-process and
   plot local results. Private MDSplus result writes are opt-in.
   [Example 02](examples/example_02_build_preshot_st40_tepcs/README.md) builds the PCS preshot: rebuild
-  PRESHOT18 from GSFit with `st40_tepcs`, compare it with the stored copy, then save and compile it.
+  PRESHOT21 from GSFit with `st40_tepcs`, compare it with the stored copy, then save and compile it.
   Private MDSplus preshot writes are opt-in.
 
 ## What works where
@@ -108,12 +108,12 @@ directory, so earlier figures are kept; see the manual's Verification section.
 
 ST40 has two modes ([manual section 7.3](documentation/manual.md#73-database-readers)), each with
 its settings and a test file of the same name. `st40_magrun16`, the default and the one PPAC uses,
-reads the stored preshot `PRESHOT20` from `RTGSFIT` pulse 99000230, which GSFit builds the same for
+reads the stored preshot `PRESHOT26` from `RTGSFIT` pulse 99000230, which GSFit builds the same for
 every pulse, and fits the processed MAG RUN16 signals and PSU2COIL
 currents that GSFit fits. `st40_tepcs` fits the TEPCS signals the PCS sees, calibrated as the PCS
-does, with the campaign preshot from `RTGSFIT` pulse 99000230, `PRESHOT18`, the one the PCS
-compiles. For pulses before 12551, select its no-MCVC counterpart `PRESHOT19` with
-`--set preshot/rtgsfit_mdsplus/run_name=PRESHOT19`.
+does, with the campaign preshot from `RTGSFIT` pulse 99000230, `PRESHOT24`.
+For pulses before 12551, select its no-MCVC counterpart `PRESHOT25` with
+`--set preshot/rtgsfit_mdsplus/run_name=PRESHOT25`.
 
 Configurations are in `python/rtgsfit/settings/<name>/rtgsfit.json`; a path to a custom JSON
 file also works. VS Code provides completion, descriptions and validation through the shared
@@ -199,15 +199,17 @@ The C build itself needs no Python. The generator `c/tools/write_preshot.c` read
 either from MDSplus or from a file that Python writes:
 
 ```sh
-make -C c SHOT=99000230 RUN_NAME=PRESHOT18  # campaign preshot
+make -C c SHOT=99000230 RUN_NAME=PRESHOT24  # campaign preshot
 rtgsfit write-c-preshot analytic             # a preshot that is only in Python (analytic, FreeGSNKE, ...)
 make -C c                                    # compile the active preshot
 ```
 
-The campaign preshot `RTGSFIT` 99000230, `PRESHOT18` (v2 schema, MCVC coil era) is the one the PCS
-compiles and the default for `st40_tepcs`. `PRESHOT19` is its no-MCVC counterpart for pulses
-before 12551. The older v1 runs there, such as `RUN19`, cannot be read.
-The notebook reads shared `PRESHOT18`; the generator test reads private pulse 52000230 `TEST07`.
+The campaign preshot `RTGSFIT` 99000230, `PRESHOT24` (v2 schema, MCVC coil era) is the default for
+`st40_tepcs`. `PRESHOT25` is its no-MCVC counterpart for pulses before 12551. New preshots use
+`CONSTRAINT:SIGNAL2CON` and `COIL:SIGNAL2CUR`. Python and the C generator also read the earlier
+row-major pair `CONSTRAINT:REPLACEMENT` and `COIL:SIGNAL2COIL` without changing the axes.
+The older v1 runs there, such as `RUN19`, cannot be read.
+The notebook reads shared `PRESHOT21`; the generator test reads private pulse 52000230 `TEST07`.
 Neither writes to the shared 99000230 pulse. Optional tutorial result writes use private development
 destinations; adapt them to your own allocated pulse range.
 

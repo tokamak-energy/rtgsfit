@@ -135,10 +135,27 @@ def test_ambiguous_fit_greens_are_rejected(analytic_preshot: Preshot) -> None:
         Preshot.from_nested(old)
 
 
-def test_legacy_thin_reader_requests_only_original_nodes(
-    analytic_preshot: Preshot, monkeypatch: pytest.MonkeyPatch
+def test_mapping_rename_preserves_axes_and_rejects_mixed_names(analytic_preshot: Preshot) -> None:
+    old = analytic_preshot.to_nested()["PRESHOT"]
+    old["CONSTRAINT"]["REPLACEMENT"] = old["CONSTRAINT"].pop("SIGNAL2CON")
+    with pytest.raises(PreshotError, match="incomplete signal mappings"):
+        Preshot.from_nested(old)
+    old["COIL"]["SIGNAL2COIL"] = old["COIL"].pop("SIGNAL2CUR")
+    assert Preshot.from_nested(old).content_hash() == analytic_preshot.content_hash()
+    assert "SIGNAL2CUR" not in old["COIL"]
+    old["COIL"]["SIGNAL2CUR"] = old["COIL"]["SIGNAL2COIL"]
+    with pytest.raises(PreshotError, match="ambiguous"):
+        Preshot.from_nested(old)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_thin_reader_requests_only_stored_nodes(
+    analytic_preshot: Preshot, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
-    old = legacy_groups(analytic_preshot)
+    stored = legacy_groups(analytic_preshot) if legacy else analytic_preshot.to_nested()["PRESHOT"]
+    if legacy:
+        stored["CONSTRAINT"]["REPLACEMENT"] = stored["CONSTRAINT"].pop("SIGNAL2CON")
+        stored["COIL"]["SIGNAL2COIL"] = stored["COIL"].pop("SIGNAL2CUR")
 
     class Connection:
         def __init__(self, server: str) -> None:
@@ -154,18 +171,25 @@ def test_legacy_thin_reader_requests_only_original_nodes(
             pass
 
         def get(self, expression: str) -> SimpleNamespace:
+            if expression.startswith("getnci("):
+                group = expression.split(".PRESHOT.")[1].split(":")[0]
+                return SimpleNamespace(data=lambda: list(stored[group]))
             key = expression.split("RUN21.")[1].replace(":", ".")
-            value = dd.nested_get({"PRESHOT": old}, tuple(key.split(".")))
+            value = dd.nested_get({"PRESHOT": stored}, tuple(key.split(".")))
             return SimpleNamespace(data=lambda: value)
 
     monkeypatch.setitem(sys.modules, "MDSplus", None)
     monkeypatch.setitem(sys.modules, "mdsthin", SimpleNamespace(Connection=Connection))
     settings = load_settings("st40_tepcs").copy_with({
         "preshot/rtgsfit_mdsplus/run_name": "RUN21",
-        "preshot/rtgsfit_mdsplus/legacy_schema": True,
+        "preshot/rtgsfit_mdsplus/legacy_schema": legacy,
     })  # fmt: skip
     actual = RtgsfitMdsplusReader().read_preshot(settings)
-    assert actual.content_hash() == Preshot.from_nested(old).content_hash()
+    assert actual.content_hash() == Preshot.from_nested(stored).content_hash()
+    if not legacy:
+        stored["COIL"]["SIGNAL2COIL"] = stored["COIL"].pop("SIGNAL2CUR")
+        with pytest.raises(PreshotError, match="incomplete signal mappings"):
+            RtgsfitMdsplusReader().read_preshot(settings)
 
 
 def legacy_lu_bands(r_plus: np.ndarray, r_minus: np.ndarray, n_z: int) -> dict[str, np.ndarray]:

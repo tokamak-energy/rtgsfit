@@ -83,7 +83,7 @@ and left along the bottom: clockwise in the (R, Z) plane. v1 called the edge `LT
 **Matrices.** Written `[rows, columns]` and stored row-major in C and Python, except `fit_matrix`,
 which is column-major because LAPACK expects that. Every preshot matrix follows this rule, so a mapping is always
 `y = M x`. MATLAB reads MDSplus arrays column-major and so sees their transpose; the PCS transposes the two it needs,
-`CONSTRAINT:REPLACEMENT` and `COIL:SIGNAL2COIL`, once when it loads them (section 11.2).
+`CONSTRAINT:SIGNAL2CON` and `COIL:SIGNAL2CUR`, once when it loads them (section 11.2).
 
 **Sizes.** Every array size has a name `N_...` (section 6.3), and every C function takes an array
 together with its length.
@@ -96,14 +96,14 @@ See also the [source and variable reference](code_reference.md).
 
 A *signal* (`mag_signal`, `coil_signal`) is named after a PCS channel; a *constraint* or *coil current* is named after a
 row of the preshot (`CONSTRAINT:NAMES`, `COIL:NAMES`). `rtgsfit()` takes only the latter: the caller maps the signals
-with `CONSTRAINT:REPLACEMENT` and `COIL:SIGNAL2COIL` first (section 4.1).
+with `CONSTRAINT:SIGNAL2CON` and `COIL:SIGNAL2CUR` first (section 4.1).
 
 | Symbol (code name) | Size | Definition |
 |---|---|---|
 | `mag_signal` | `N_MAG_SIGNAL` | PCS magnetic signals, in the order of `PRESHOT.CONSTRAINT:MAG_SIGNALS`. They include signals used only to replace faulty sensors. The caller maps them to `constraint_measured`; C never sees them. (v1: `meas_pcs`) |
 | `coil_signal` | len(`COIL:COIL_SIGNALS`) | PCS coil signals, in the order of `PRESHOT.COIL:COIL_SIGNALS` (PSU currents, Rogowski wires). The caller maps them to `coil_current`; C never sees them. |
-| `coil_current` | `N_COIL` | PF coil circuit currents passed to `rtgsfit()`: `coil_current = COIL:SIGNAL2COIL coil_signal`. (v1: `coil_curr`) |
-| `constraint_measured` | `N_CONSTRAINT` | Constraint values from the measurements, passed to `rtgsfit()`: `constraint_measured = CONSTRAINT:REPLACEMENT mag_signal`. Flux loops, then Bp probes, then Rogowski coils. |
+| `coil_current` | `N_COIL` | PF coil circuit currents passed to `rtgsfit()`: `coil_current = COIL:SIGNAL2CUR @ coil_signal`. (v1: `coil_curr`) |
+| `constraint_measured` | `N_CONSTRAINT` | Constraint values from the measurements, passed to `rtgsfit()`: `constraint_measured = CONSTRAINT:SIGNAL2CON @ mag_signal`. Flux loops, then Bp probes, then Rogowski coils. |
 | `constraint_reconstructed` | `N_CONSTRAINT` | The same constraints computed from the fitted equilibrium. |
 | `fit_target` | `N_FIT_TARGET` | Right-hand side of the least-squares problem: the weighted constraints minus the coil contribution, then `N_REG` zeros for the regularisation rows. (v1: `meas`) |
 | `fit_matrix` | `[N_FIT_TARGET, N_FIT_DOF]` | The weighted response of every row of `fit_target` to every entry of `fit_dof`. (v1: `g_coef_meas_w`) |
@@ -132,17 +132,26 @@ The method follows LIUQE [Moret et al. 2015]. One call of `rtgsfit()` does the 1
 
 ### 4.1 Constraints and `fit_target`
 
-Faulty sensors are replaced by combinations of other signals (for example a broken Rogowski coil by
-`I = V / R` from neighbouring flux loop voltages). The replacement is the matrix
-`CONSTRAINT:REPLACEMENT [N_CONSTRAINT, N_MAG_SIGNAL]`; an identity row keeps a sensor as it is:
+The caller maps two sets of signals before calling `rtgsfit()`. Rows are outputs and columns are
+inputs. For one time step:
 
-    constraint_measured = CONSTRAINT:REPLACEMENT mag_signal
+    constraint_measured = mag_signal_to_constraint @ mag_signal
+    coil_current        = coil_signal_to_current   @ coil_signal
 
-The caller applies it before `rtgsfit()`, as it applies `COIL:SIGNAL2COIL` to the coil signals: the PCS with a Simulink
-Gain block in `RT_Diagnostics`, a replay with `Signals.constraint_measured()`. Both matrices stay in the preshot,
-built with the Greens functions so that their rows always match, but the fit reads neither of them.
+| Mapping | RTGSFIT preshot node | PCS Simulink Gain (parameter) |
+|---|---|---|
+| `mag_signal_to_constraint` | `CONSTRAINT:SIGNAL2CON` | `signal2con` (`RTGSFIT_signal2con`) |
+| `coil_signal_to_current` | `COIL:SIGNAL2CUR` | `signal2cur` (`RTGSFIT_signal2cur`) |
 
-`measurement_processing_prepare()` in `c/src/measurement_processing.c` does the rest of this step.
+Both matrices stay in the preshot so their rows match the Greens functions. The short names fit the
+12-character MDSplus limit. The PCS transposes each matrix once on read for the Simulink `K*u`
+gains (section 11.2). The PSS template therefore needs `RTGSFIT.SIGNAL2CON` and `RTGSFIT.SIGNAL2CUR`
+in Gain orientation. A working sensor can pass straight through; a faulty Rogowski can instead be
+estimated from neighbouring flux-loop voltages. Either way,
+`constraint_measured` is the value supplied to the fit; `constraint_reconstructed` is the fitted
+value for the same constraint, in the same units. The coil mapping describes wiring, not a sensor fault.
+
+`prepare_fit_target()` in `c/src/measurement_processing.c` does the rest of this step.
 It takes the coil response and weights as explicit checked array/length pairs, and has no preshot
 dependency. The coils' contribution is known, so it is subtracted, and every row is weighted by
 `FIT:WEIGHT = 1 / uncertainty`:
@@ -224,10 +233,20 @@ blocked algorithm, so the result is identical to `LAPACKE_dgelss()` but with no 
 
 ### 4.5 Poisson solve: the plasma flux
 
-For COCOS 13, `psi_plasma` is the **total poloidal flux in Wb**, and satisfies
+Both solvers answer the same question: given the fitted plasma current density `j_phi`,
+what magnetic flux `psi_plasma` does it produce at each point of the R-Z grid? The equation
+at an interior point relates its flux to the flux at its four neighbours. What changed is
+how we solve those coupled equations, not the current, the grid or the boundary condition.
 
-    Δ* psi_plasma = -2 pi mu0 R j_phi,
-    Δ* = R ∂/∂R (1/R ∂/∂R) + ∂²/∂Z²
+**The Grad-Shafranov equation.** Write $\psi$ for `psi_plasma`, the **total poloidal flux
+in Wb** (COCOS 13). With the fitted current density as its source, the equation is
+
+$$
+\Delta^*\psi =
+R\frac{\partial}{\partial R}\left(\frac{1}{R}\frac{\partial\psi}{\partial R}\right)
++ \frac{\partial^2\psi}{\partial Z^2}
+= -2\pi\mu_0 R j_\phi .
+$$
 
 For flux per radian, `psi_per_radian = psi_plasma / (2 pi)` (COCOS 3 with the same
 coordinate/sign conventions), the right-hand side would instead be `-mu0 R j_phi`.
@@ -242,22 +261,70 @@ The solve uses free-boundary conditions (psi produced by `j_phi` alone). Followi
    `EDGE:G_EDGE` turns that into the true `psi_plasma` on the edge.
 3. Solve again with that Dirichlet boundary condition.
 
-The finite-difference operator (5-point stencil, identity rows on the edge, scaled by `d_z²`) has
-interior rows
+**1. The five-point equation (old and new).** Let $i$ index radius and $j$ height, so
+$\psi_{j,i}=\psi(R_i,Z_j)$, in the same order as the C grid. Multiply the equation by
+$\Delta Z^2$. At each interior point the finite-difference equation is
 
-    psi[i_z+1, i_r] + psi[i_z-1, i_r] + R_PLUS psi[i_z, i_r+1] + R_MINUS psi[i_z, i_r-1]
-        - (2 + R_PLUS + R_MINUS) psi[i_z, i_r]
+$$
+\underbrace{a_i^-(\psi_{j,i-1}-\psi_{j,i})+a_i^+(\psi_{j,i+1}-\psi_{j,i})}_{\text{radial differences}}
++\underbrace{\psi_{j-1,i}-2\psi_{j,i}+\psi_{j+1,i}}_{\text{vertical second difference}}
+= f_{j,i}.
+$$
 
-with `R_PLUS = (d_z/d_r)² R / (R + d_r/2)` and `R_MINUS = (d_z/d_r)² R / (R - d_r/2)`, stored as
-`POISSON:R_PLUS` and `POISSON:R_MINUS` [N_R] (the analytic test's Laplacian has both `(d_z/d_r)²`).
-They don't depend on Z, so a discrete sine transform in Z separates the interior into `N_Z - 2`
-independent tridiagonal systems in R, one per mode. A fixed-boundary solve (PR #103, PR #105):
+Here the radial weights are `POISSON:R_MINUS` and `POISSON:R_PLUS`, and the source is
+the current at that grid point:
 
-1. moves the edge values to the right-hand side;
-2. transforms in Z, a matrix product with the [N_Z - 2, N_Z - 2] sine table;
-3. solves each mode's tridiagonal system with the Thomas algorithm, which needs no pivoting because
-   the systems are strictly diagonally dominant;
-4. transforms back; the inverse transform is the same table times `2 / (N_Z - 1)`.
+$$
+a_i^\pm=\left(\frac{\Delta Z}{\Delta R}\right)^2\frac{R_i}{R_i\pm\Delta R/2},
+\qquad f_{j,i}=-2\pi\mu_0 R_i\,\Delta Z^2\,j_\phi(R_i,Z_j).
+$$
+
+The analytic test's Laplacian instead has $a_i^+=a_i^-=(\Delta Z/\Delta R)^2$.
+On the grid edge the flux is prescribed (identity rows). The **old banded LU solver**
+put all these equations in one matrix and factorised it before the pulse. At each solve
+it reordered the right-hand side and swept forward through the lower factor and backward
+through the upper factor to recover the grid-point values.
+
+**2. The same equation in vertical sine modes (new solver).** For each fixed-boundary
+solve, first subtract the known edge contributions from the right-hand side; call the
+result $g_{j,i}$. Only the interior values are now unknown, with no unknown contribution
+on the edges. At each radius, take the discrete sine transform over the interior heights.
+With $M=N_Z-1$ vertical intervals, its definition for any interior column $v$ is
+
+$$
+S_{j,k}=\sin(\pi jk/M),\qquad
+\widehat v_{k,i}=\sum_{j=1}^{M-1}S_{j,k}\,v_{j,i},\qquad k=1,\ldots,M-1.
+$$
+
+The key is what the **same vertical second difference** does to one sine pattern:
+
+$$
+S_{j-1,k}-2S_{j,k}+S_{j+1,k}=\lambda_k S_{j,k},\qquad
+\lambda_k=-4\sin^2\!\left(\frac{\pi k}{2M}\right).
+$$
+
+For example, with just two interior heights, the sine patterns are proportional to
+$(1,1)$ and $(1,-1)$. Their vertical second differences are $-1(1,1)$ and $-3(1,-1)$:
+the shape stays the same, only its multiplier changes. The radial weights depend on $i$
+but not on $j$, so they pass straight through the transform. The five-point equation
+therefore becomes, for **each fixed mode $k$**,
+
+$$
+a_i^-\,\widehat\psi_{k,i-1}
++(\lambda_k-a_i^--a_i^+)\widehat\psi_{k,i}
++a_i^+\,\widehat\psi_{k,i+1}=\widehat g_{k,i}.
+$$
+
+Only $i-1$, $i$ and $i+1$ appear (omit an edge neighbour already included in $g$).
+This is one tridiagonal system along **R**, not a solve at one particular **Z**.
+On the ST40 grid ($N_R=33$, $N_Z=65$) there are
+**63 independent systems with 31 radial unknowns each**. The C code solves them by
+forward and backward sweeps (the Thomas algorithm; the systems are strictly diagonally
+dominant). The inverse transform puts the patterns back together:
+$\psi_{j,i}=(2/M)\sum_{k=1}^{M-1} S_{j,k}\widehat\psi_{k,i}$ in the interior.
+The transforms are matrix products. All modes are kept, so the two solvers agree up to
+round-off; this is not smoothing or a coarser grid. See [section 6.4](#64-timing) for
+measured timings and PRs #103 and #105 for related solver work.
 
 The sine table and the Thomas pivots depend only on the grid and the stencil.
 `c/src/poisson_tables.c` computes them when the preshot is compiled into C, so they are not
@@ -287,11 +354,16 @@ current. They work on the oriented flux
     psi_oriented = SETTINGS:IP_SIGN psi
 
 and `psi` below means `psi_oriented`. `SETTINGS:IP_SIGN`, +1 or -1, is the sign of the plasma current,
-chosen before the pulse; it is not taken from the fitted `ip`. A fitted current of the other sign,
-such as vessel current after the plasma has gone, therefore finds no plasma (usually
-`RTGSFIT_ERR_BOUNDARY_ABOVE_AXIS`). The outputs `psi`, `axis_psi`, `boundary_psi` and `xpt_psi` are
-physical flux: the last three are multiplied by `SETTINGS:IP_SIGN` again before `rtgsfit()` returns.
-No step is skipped at small current, to keep the run time steady; see [negative current](negative_current.md).
+chosen before the pulse; it is not taken from the fitted `ip`. The outputs `psi`, `axis_psi`,
+`boundary_psi` and `xpt_psi` are physical flux: the last three are multiplied by `SETTINGS:IP_SIGN`
+again before `rtgsfit()` returns.
+
+A fitted current with `SETTINGS:IP_SIGN ip < SETTINGS:IP_MIN`, too small or of the other sign (such
+as vessel current after the plasma has gone), is not a plasma, and the status includes
+`RTGSFIT_ERR_IP_BELOW_MIN`. Sections 4.7 to 4.9 still run, so that the run time does not depend on
+the current, but the `mask` and `psi_norm` they compute are discarded. The ST40 presets set
+`IP_MIN` to 40 kA, the plasma current below which the PCS supervisor returns to zero; the analytic
+and FreeGSNKE presets use 1 kA. See [negative current](negative_current.md).
 
 ### 4.7 Magnetic axis and x-points
 
@@ -322,8 +394,8 @@ The core is flood-filled (4-connected) from the grid point nearest the axis, ove
 
     psi_norm = (psi - axis_psi) / (boundary_psi - axis_psi)   inside the core, 1 elsewhere
 
-`psi_norm` and `mask` are the input of the next call. If any step fails, they are left unchanged,
-so the next call restarts from the last good equilibrium.
+`psi_norm` and `mask` are the input of the next call. If the status is non-zero (section 4.10), they
+are left unchanged, so the next call restarts from the last good equilibrium.
 
 ### 4.10 Status
 
@@ -345,6 +417,7 @@ so the next call restarts from the last good equilibrium.
 | 512 | `RTGSFIT_ERR_FIT_NO_CONVERGENCE` | Positive LAPACK info; OR-ed with 128 |
 | 1024 | `RTGSFIT_ERR_FIT_NONFINITE_INPUT` | Nonfinite matrix/target rejected before LAPACK |
 | 2048 | `RTGSFIT_ERR_FIT_RESOURCE_FAILURE` | LAPACKE work/transpose memory error (-1010/-1011); OR-ed with 128 |
+| 4096 | `RTGSFIT_ERR_IP_BELOW_MIN` | `SETTINGS:IP_SIGN ip < SETTINGS:IP_MIN`: no plasma (section 4.6) |
 
 They are stored at `GLOBAL:STATUS`; `rtgsfit.library.describe_status()` turns a value into names.
 Unknown bits remain visible. Raw `FIT:LAPACK_INFO` is retained: a positive value is a count of
@@ -417,7 +490,7 @@ constant `<GROUP>_<NODE>`.
 | `CONSTRAINT` | Sensor replacement and coil Greens functions of the constraints |
 | `FIT` | Weights and weighted response matrices of the least-squares problem |
 | `SETTINGS` | `XPT_FRACTION`, `TOLERANCE`, `IP_MIN`, `IP_SIGN` |
-| `COIL`, `MAG` | Names and the coil matrix; used to build the inputs of `rtgsfit()` |
+| `COIL` | Names and the mapping from coil signals to PF coil currents |
 | `INITIAL` | `psi_norm` and `mask` for the first call |
 | `INFO` | Archived settings (JSON for new builds) and the reader that made the preshot |
 
@@ -446,33 +519,42 @@ This runs GSFit with the `st40_setup_for_rtgsfit` settings (`preshot/builder = g
 which runs the C generator `c/tools/write_preshot.c` (section 6.6). It reads `PRESHOT` with the MDSplus
 C library, writes `c/src/preshot_sizes.h` and `c/src/preshot_data.c`, and compiles `c/build/librtgsfit.so`.
 [Example 02](../examples/example_02_build_preshot_st40_tepcs/README.md) builds the ST40 preshot step by
-step, checks it against `PRESHOT18`, and describes how a new campaign preshot is published for the PCS.
+step, checks it against `PRESHOT21`, and describes how a new campaign preshot is published for the PCS.
 
 **The ST40 stored preshots** are in `RTGSFIT` 99000230:
 
 | Run | Mode | Coil era | MC coil inputs |
 |---|---|---|---|
-| `PRESHOT18` | `st40_tepcs` | MCVC, pulses from 12551 | MCT = MC wire; MCB = MC wire + MCVC |
-| `PRESHOT19` | `st40_tepcs` | no MCVC, pulses before 12551 | MCT = MCB = MC wire |
-| `PRESHOT20` | `st40_magrun16` | both | MCT and MCB = their PSU2COIL channels |
+| `PRESHOT21` | `st40_tepcs` | MCVC, pulses from 12551 | Legacy mapping names; MCT = MC wire; MCB = MC wire + MCVC |
+| `PRESHOT22` | `st40_tepcs` | no MCVC, pulses before 12551 | Legacy mapping names; MCT = MCB = MC wire |
+| `PRESHOT23` | `st40_magrun16` | both | Legacy mapping names; MCT and MCB = their PSU2COIL channels |
+| `PRESHOT24` | `st40_tepcs` | MCVC, pulses from 12551 | Current schema; copy of PRESHOT21 |
+| `PRESHOT25` | `st40_tepcs` | no MCVC, pulses before 12551 | Current schema; copy of PRESHOT22 |
+| `PRESHOT26` | `st40_magrun16` | both | Current schema; copy of PRESHOT23 |
 
-All use the v2 schema. `PRESHOT18` and `PRESHOT19` were built by GSFit from the pulse 14922 machine
-description with `st40_tepcs` settings. `PRESHOT19` removes `I_MCVC_PSU` and its coil-matrix entries;
-the remaining numerical preshot data matches `PRESHOT18` to round-off. The coil matrix is not compiled
-into C, so both have C checksum `0ED13E30`. `PRESHOT18` is the current-era PCS
-campaign preshot and the packaged `st40_tepcs` default. Select `PRESHOT19` for older TEPCS
-replays (section 7.3). Earlier v2 runs are superseded; do not use them. `PRESHOT15`, `PRESHOT16` and
-`PRESHOT17` hold the same data as `PRESHOT18`, `PRESHOT19` and `PRESHOT20` but lack `SETTINGS:IP_SIGN`;
+`PRESHOT21`–`23` store `CONSTRAINT:REPLACEMENT` and `COIL:SIGNAL2COIL`; `PRESHOT24`–`26` store
+`CONSTRAINT:SIGNAL2CON` and `COIL:SIGNAL2CUR`. Readers accept either complete pair without changing
+the matrix values or axes (section 11.5). All six use the v2 schema and `SETTINGS:IP_MIN` = 40 kA
+(section 4.6). `PRESHOT21` and `PRESHOT22` were built by GSFit from the pulse 14922 machine
+description with `st40_tepcs` settings. `PRESHOT22` removes `I_MCVC_PSU` and its coil-matrix entries;
+the remaining numerical preshot data matches `PRESHOT21` to round-off. The coil matrix is capture
+metadata, not part of the solver checksum, so both have C checksum `DE6017FB`. `PRESHOT24` and
+`PRESHOT25` have the same checksums as their sources; `PRESHOT26` has checksum `224E8B43`.
+`PRESHOT24` is the packaged `st40_tepcs` default; select `PRESHOT25` for older TEPCS replays
+(section 7.3). The PCS selects its own run and matching RT-GSFit revision in `config-ci.yml`.
+`PRESHOT18`, `PRESHOT19` and
+`PRESHOT20` hold the same data as `PRESHOT21`, `PRESHOT22` and `PRESHOT23` but with `IP_MIN` = 1 kA.
+`PRESHOT15`, `PRESHOT16` and `PRESHOT17` also lack `SETTINGS:IP_SIGN`;
 `PRESHOT12`, `PRESHOT13` and `PRESHOT14` also store the Poisson operator
 as banded LU factors, from before the sine-transform solver (section 11.5). Python still reads them, as
 `IP_SIGN = +1`, but the C generator, and so the PCS, cannot. `PRESHOT09`, `PRESHOT10` and `PRESHOT11` also store the coil matrix as
 `COIL:MATRIX` [N_COIL_SIGNAL, N_COIL], the transpose of `COIL:SIGNAL2COIL` (section 11.5), which the current code
 cannot read. `PRESHOT06`, `PRESHOT07` and `PRESHOT08` also use the old names `SIZES:N_MEAS`, `MEAS:NAMES` and
 `COIL:SIGNALS`. `PRESHOT04` and `PRESHOT05` use the old names too, and store `COIL:MATRIX` in a pre-release
-orientation. `PRESHOT20` is the packaged `st40_magrun16` default, which PPAC uses
+orientation. `PRESHOT26` is the packaged `st40_magrun16` default, which PPAC uses
 (section 7.5). It was built by GSFit from the pulse 14816 machine description with
 `st40_magrun16` settings (`rtgsfit preshot st40_magrun16` rebuilds it). PSU2COIL gives every PF
-coil's current in both coil eras, so GSFit builds the same preshot (C checksum `F2FFA288`) for
+coil's current in both coil eras, so GSFit builds the same preshot (C checksum `224E8B43`) for
 pulses 11089, 12711, 13251, 14211, 14551 and 14816. The v1 runs of 99000230 (e.g. `RUN19`) cannot be read by v2.
 Earlier private builds are in pulse 52014922: `RUN19` was written by an early v1, `RUN20` by v1,
 `RUN21` by an earlier v2 that lacks the required units metadata, and `RUN22` matches `PRESHOT04` but
@@ -565,7 +647,7 @@ need to reread or describe the preshot.
 |---|---|---|
 | `path` | `const char *` | Destination `.nc` file for this pulse, in an existing directory. |
 | `settings_json` | `const char *` | JSON **text**. If unchanged, pass `INFO_SETTINGS` from [`preshot.h`](../c/src/preshot.h), the compiled value of `PRESHOT.INFO:SETTINGS`; no MDSplus read is needed. Otherwise pass the effective JSON. |
-| `preshot_source` | `const char *` | Build shot and run, e.g. `"RTGSFIT shot 99000230 PRESHOT18"`, not the experimental pulse number. |
+| `preshot_source` | `const char *` | Build shot and run, e.g. `"RTGSFIT shot 99000230 PRESHOT21"`, not the experimental pulse number. |
 | `code_version` | `const char *` | RT-GSFit release or revision actually deployed in PCS. |
 | `timing_enabled` | `int32_t` | `1` if per-section timing was buffered for every call; otherwise `0`. |
 | `n_time` | `int32_t` | `istep`: actual buffered calls, including failures, **not** allocated capacity `N_iter`. |
@@ -625,19 +707,19 @@ banded LU solve it replaced (0.38 and 3.1 ms on the same host).
 
 ### 6.6 Building
 
-    make -C c SHOT=99000230 RUN_NAME=PRESHOT18 # the campaign preshot
-    make -C c preshot SHOT=99000230 RUN_NAME=PRESHOT18 # only write the preshot sources, as the PCS does
+    make -C c SHOT=99000230 RUN_NAME=PRESHOT24 # the campaign preshot
+    make -C c preshot SHOT=99000230 RUN_NAME=PRESHOT24 # only write the preshot sources, as the PCS does
     make -C c PRESHOT_FILE=<path>              # read the preshot from a file written by Python, then compile
     make -C c                                  # compile the active preshot in c/src
     make -C c test                             # C unit tests; no preshot needed
     make -C c DEBUG=1 TIMING=1 ARCH_FLAGS=...
     make -C c clean                            # remove c/build and the generated preshot
 
-PCS examples use the campaign preshot `RTGSFIT` 99000230, `PRESHOT18` (section 5), which the
-`st40_tepcs` replays and tests also read.
-[Example 01](../examples/example_01_run_full_pipeline_pcs_mock/README.md) reads PRESHOT18 and mocks the
+The `st40_tepcs` replays and tests use `RTGSFIT` 99000230, `PRESHOT24` for the MCVC era.
+The notebooks retain its numerical equivalent `PRESHOT21` with the earlier mapping names (section 5).
+[Example 01](../examples/example_01_run_full_pipeline_pcs_mock/README.md) reads PRESHOT21 and mocks the
 full PCS capture pipeline, with local results by default and opt-in private MDSplus writes.
-[Example 02](../examples/example_02_build_preshot_st40_tepcs/README.md) rebuilds PRESHOT18 from GSFit,
+[Example 02](../examples/example_02_build_preshot_st40_tepcs/README.md) rebuilds PRESHOT21 from GSFit,
 compares it with the stored copy and compiles it with `PRESHOT_FILE`, with opt-in private MDSplus writes.
 The C-generator test uses private pulse 52000230 `TEST07`. No test or tutorial writes to the shared
 99000230 pulse. Publishing a campaign preshot there is a separate deployment action, never a test or
@@ -726,7 +808,7 @@ from the sdist, as pip does from GitHub, and replays from it without writing int
     rtgsfit replay st40_magrun16 --set replay/pulse=14211 --set replay/time_end=0.2
     rtgsfit replay st40_tepcs --set replay/pulse=13343 --set replay/time_end=0.2
     rtgsfit preshot st40_tepcs
-    rtgsfit write-c-preshot --pulse 99000230 --run-name PRESHOT18
+    rtgsfit write-c-preshot --pulse 99000230 --run-name PRESHOT24
     rtgsfit write-csv path/to/standard_utility/csv_files/RTGSFIT.csv
     rtgsfit write-data-dictionary documentation/data_dictionary.md
 
@@ -774,12 +856,12 @@ or both.
 
 | Mode | Measurements | Coil currents | Preshot | For |
 |---|---|---|---|---|
-| `st40_magrun16` (default) | processed MAG RUN16 (`*_PROCESS`) | PSU2COIL, `BEST` run | `RTGSFIT` 99000230: `PRESHOT20` (both coil eras) | post-shot replays (PPAC); comparison with GSFit |
-| `st40_tepcs` | TEPCS counts, calibrated as the PCS does | PSU and MC wire signals from TEPCS | `RTGSFIT` 99000230: `PRESHOT18` (MCVC, default) or `PRESHOT19` (no MCVC) | what the PCS would compute |
+| `st40_magrun16` (default) | processed MAG RUN16 (`*_PROCESS`) | PSU2COIL, `BEST` run | `RTGSFIT` 99000230: `PRESHOT26` (both coil eras) | post-shot replays (PPAC); comparison with GSFit |
+| `st40_tepcs` | TEPCS counts, calibrated as the PCS does | PSU and MC wire signals from TEPCS | `RTGSFIT` 99000230: `PRESHOT24` (MCVC, default) or `PRESHOT25` (no MCVC) | what the PCS would compute |
 
 `st40_magrun16` gives RT-GSFit the inputs that GSFit's post-shot reconstructions fit. GSFIT RUN04,
 like GSFit's default settings in PPAC, reads the MAG RUN16 signals after offset and drift correction
-and digital filtering, and the PSU2COIL `BEST` coil currents. The preshot, `PRESHOT20` (section 5),
+and digital filtering, and the PSU2COIL `BEST` coil currents. The preshot, `PRESHOT26` (section 5),
 was built by GSFit from the packaged settings `st40_magrun16/gsfit` and pulse 14816's machine
 description (`gsfit/pulse`). These are RUN04's settings with one change: p' and FF'
 have one degree of freedom each, as in RT-GSFit. So the two codes differ only by their grid and
@@ -809,16 +891,16 @@ live inputs of most pulses from that campaign. In the others the PCS read the ma
 sample (10 µs) later. It needs the full requested interval and the earlier drift-calibration window,
 and does not fill gaps. Its replay times must be on the PCS's 50 µs cycle (`(t + 1.1 s) / 50 µs` an
 integer). By default it replays every 1 ms from 6 ms. The PCS read its inputs on whole milliseconds,
-but it stores when each step finished, 0.7–0.8 ms after the read. The default `PRESHOT18` and its coil
+but it stores when each step finished, 0.7–0.8 ms after the read. The default `PRESHOT24` and its coil
 matrix are for the MCVC era, from pulse 12551. Before then `I_MCVC_PSU` does not exist: select the
-stored no-MCVC `PRESHOT19`, where MCB, like MCT, carries the `I_ROG_MCWIRE` current. No preshot
+stored no-MCVC `PRESHOT25`, where MCB, like MCT, carries the `I_ROG_MCWIRE` current. No preshot
 rebuild is needed:
 
     rtgsfit replay st40_tepcs --set replay/pulse=11089 \
-        --set preshot/rtgsfit_mdsplus/run_name=PRESHOT19
+        --set preshot/rtgsfit_mdsplus/run_name=PRESHOT25
 
 The workbench's two-mode example selects these runs automatically by pulse. The packaged
-`st40_tepcs` preset remains explicitly configured for `PRESHOT18`; changing only `replay/pulse`
+`st40_tepcs` preset remains explicitly configured for `PRESHOT24`; changing only `replay/pulse`
 does not switch its preshot.
 
 ### 7.4 Database writers
@@ -862,7 +944,7 @@ available to downstream analyses that consume the preferred RT-GSFit result.
 
 `run()` uses no state from earlier pulses:
 
-1. it reads the stored preshot `PRESHOT20` of `RTGSFIT` 99000230 (section 5), GSFit's build from
+1. it reads the stored preshot `PRESHOT26` of `RTGSFIT` 99000230 (section 5), GSFit's build from
    the packaged `st40_magrun16/gsfit` settings, which is the same for every pulse;
 2. it reads the processed MAG RUN16 signals and the PSU2COIL coil currents (`st40_magrun16`);
 3. it compiles the preshot in a private temporary copy of `c/` (`library.isolated_build()`), so
@@ -898,10 +980,12 @@ same equilibrium. The replay stops at 350 ms rather than the PCS's 600 ms. ST40 
 then: sampling every tenth pulse from 10651 to 14928, the inside-vessel Rogowski current of the longest
 pulses (12158, 13511, 13663, 14433, 14455) is still 24–95 kA at 300 ms but gone by 320–340 ms.
 
-**Status 0 is not proof of a plasma.** After the plasma ends, a slice can lock onto a tiny current
-filament with status 0. On 14922 the plasma's status-0 slices end at 266.5 ms. In a replay to 600 ms,
-from 519.5 ms to 599.5 ms a 4–5 kA "plasma" of 0.001 m² at R = 0.83 m, Z = −0.57 m again returns status 0.
-Use `GLOBAL.AREA`, `GLOBAL.IP` and `CONSTRAINTS.CHI_SQ_MAG` together with `GLOBAL.STATUS`.
+**Status 0 is not proof of a plasma.** A slice whose fitted current exceeds `SETTINGS:IP_MIN`
+(section 4.6) can still lock onto a small current filament with status 0. With `IP_MIN` = 1 kA, the
+`st40_tepcs` replay of 14926 found a 1.7 kA core of two grid cells at 510 ms, after the plasma had
+gone. The 40 kA of `PRESHOT23` reports such slices as `IP_BELOW_MIN`: in a replay of 14922 to
+600 ms the status-0 slices end at 262 ms with the plasma (267 ms with 1 kA), and no later slice has
+status 0. Use `GLOBAL.AREA`, `GLOBAL.IP` and `CONSTRAINTS.CHI_SQ_MAG` together with `GLOBAL.STATUS`.
 The PCS has the same behaviour.
 
 **Data quality.** `DATA_Q` uses the standard five-level score convention:
@@ -960,7 +1044,7 @@ to rebuild the preshot. The replay reads
 what PPAC's own GSFit run reads, MAG RUN16 and PSU2COIL `BEST`, so it has the same dependency,
 `PSU2COIL`.
 
-Every pulse uses the geometry and sensor list of `PRESHOT20`, and MAG RUN16 is **not** an automatic
+Every pulse uses the geometry and sensor list of `PRESHOT26`, and MAG RUN16 is **not** an automatic
 dead-sensor mask. GSFit's `include` flags and weights remain those of the packaged settings. A change
 to the machine description needs a new stored preshot (section 5).
 Missing or nonfinite inputs fail rather than being silently dropped.
@@ -998,19 +1082,20 @@ capture = read_capture("c/cache/analytic.nc")
 results = capture.to_results()  # no solver, compiler or database access
 ```
 
-#### Logger contract (`rtgsfit-capture-5`)
+#### Logger contract (`rtgsfit-capture-6`)
 
 Use **NetCDF-4**, not the old classic-format v1 file. The shared C writer is `c/src/capture.c`,
 declared in `c/src/capture.h`; replay calls it through ctypes, and a PCS logger can call the same
 function after buffering its slices. The Python reader and offline processing are in
-`python/rtgsfit/capture.py`. No PCS source is changed here, and the old
+`python/rtgsfit/capture.py`. The reader also accepts `rtgsfit-capture-5`, checking its checksum
+against the original mapping names before returning the current names. The old
 `flux_total`/`coef`/`meas_model` files are explicitly rejected rather than guessed or padded.
 
 Root attributes:
 
 | Attribute | Value |
 |---|---|
-| `schema` | `rtgsfit-capture-5` |
+| `schema` | `rtgsfit-capture-6` |
 | `flux_convention` | `native` |
 | `settings_json` | Effective RT-GSFit JSON settings |
 | `preshot_source` | Original preshot provenance |
@@ -1039,7 +1124,7 @@ The three groups are:
 * `INPUT`: `time[N_TIME]`, the PCS channels `mag_signal[N_TIME,N_MAG_SIGNAL]` and
   `coil_signal[N_TIME,N_COIL_SIGNAL]`, and the actual `rtgsfit()` arguments
   `constraint_measured[N_TIME,N_CONSTRAINT]` and `coil_current[N_TIME,N_COIL]`, all float64. The
-  arguments must match `CONSTRAINT:REPLACEMENT @ mag_signal` and `COIL:SIGNAL2COIL @ coil_signal`. Log
+  arguments must match `CONSTRAINT:SIGNAL2CON @ mag_signal` and `COIL:SIGNAL2CUR @ coil_signal`. Log
   both the original channels and the actual arguments, not just one reconstructed from the other.
 * `OUTPUT`: the fields of the C-call `SliceResult`, named as in that Python/C interface:
 
@@ -1062,7 +1147,7 @@ iteration state. Retain invalid/nonfinite C outputs and their status codes witho
 plausible values. Offline products mask unsuccessful slices.
 
 Readback checks the schema, dimensions, types, preshot hash, sensor replacement and coil-current mapping.
-The sensor replacement is checked to rounding relative to `|mag_signal| @ |REPLACEMENT|`, because the PCS may sum
+The sensor replacement is checked to rounding relative to `|mag_signal| @ |SIGNAL2CON.T|`, because the PCS may sum
 the terms in another order.
 It does not rerun C or infer missing outputs. `Capture.to_results()` makes fresh result arrays,
 so repeated processing cannot double-convert the native flux. The magnetic field calculation
@@ -1161,8 +1246,8 @@ The tests are replays: the same code path as `rtgsfit replay`.
 | Analytic replay | `tests/test_analytic_replay.py` | `psi` within 1 %, `b_theta` and `j_phi` vs the exact solution; Ip, axis, circular boundary; monotonic convergence; zero current gives `NO_AXIS`; bit-for-bit agreement with v1 |
 | Data dictionary, settings, I/O, CLI | `tests/test_*.py` | Names, CSV, generated docs, round trips, preshot validation, enum sizes |
 | FreeGSNKE | `tests/test_freegsnke.py` | FreeGSNKE's p' and FF' are linear in `psi_norm` (`alpha_m = alpha_n = 1`), as in RT-GSFit, on the same grid: Ip to 1e-4, `psi` at the axis and boundary to 2e-3 relative, axis to 0.7 mm, `psi` to 1.8e-3 Wb and `j_phi` to 3e3 A/m² everywhere, `P_PRIME` and `FF_PRIME_MU0` to 0.4 % of FreeGSNKE's coefficients; diverted. Needs the `[freegsnke]` extra and a FreeGSNKE checkout at `~/github/freegsnke` for its machine files; CI clones the tag matching the installed FreeGSNKE and runs `pytest --require-freegsnke`, which fails rather than skips if either is missing |
-| ST40, `st40_magrun16` | `tests/test_st40_magrun16.py` (offline + TE network) | Offline: node names, the PSU2COIL channel of each coil group in both coil eras, interpolation, dropped times and missing nodes. TE network: the stored preshot PRESHOT20 equals a fresh GSFit build (as for PRESHOT18); the reader gives RT-GSFit exactly the measurements and coil currents GSFit fits (pulses 11089, 14816); vs GSFit for pulses 11089, 14211 and 14816 at 30 and 100 ms: topology, Ip, axis, `psi` at the axis and boundary, every sensor and the IVC eigenmode currents, to 2-3 times the largest difference (below); a `RtgsfitReplay` of 14816 to 100 ms |
-| ST40, `st40_tepcs` | `tests/test_st40_tepcs.py` (offline + TE network) | Offline: PSS calibration, drift and magnetic compensation, sample counting with a fast stored clock, missing metadata and records. TE network: the campaign preshot PRESHOT18 equals a fresh GSFit build (floats to round-off, and the archived `preshot` and `gsfit` settings); a replay of pulse 14922 to 100 ms succeeds; fixed-time reconstructions of 11089, 14211 and 14816 at 30 and 100 ms check solver status, plasma current, boundary and topology |
+| ST40, `st40_magrun16` | `tests/test_st40_magrun16.py` (offline + TE network) | Offline: node names, the PSU2COIL channel of each coil group in both coil eras, interpolation, dropped times and missing nodes. TE network: the stored preshot PRESHOT26 equals a fresh GSFit build (as for PRESHOT24); the reader gives RT-GSFit exactly the measurements and coil currents GSFit fits (pulses 11089, 14816); vs GSFit for pulses 11089, 14211 and 14816 at 30 and 100 ms: topology, Ip, axis, `psi` at the axis and boundary, every sensor and the IVC eigenmode currents, to 2-3 times the largest difference (below); a `RtgsfitReplay` of 14816 to 100 ms |
+| ST40, `st40_tepcs` | `tests/test_st40_tepcs.py` (offline + TE network) | Offline: PSS calibration, drift and magnetic compensation, sample counting with a fast stored clock, missing metadata and records. TE network: the campaign preshot PRESHOT24 equals a fresh GSFit build (floats to round-off, and the archived `preshot` and `gsfit` settings); a replay of pulse 14922 to 100 ms succeeds; fixed-time reconstructions of 11089, 14211 and 14816 at 30 and 100 ms check solver status, plasma current, boundary and topology |
 | ST40 timing | `tests/test_timing.py` (TE network, `--timing`) | 1,000 converged calls per case (`st40_tepcs`, pulses 13343, 13345, 13346 at 30 and 100 ms) succeed; sections add up to `TOTAL`; statistics written to `c/cache/timing/` (§6.4) |
 
 Both ST40 suites repeat each fixed time ten times to converge; these are not ten different
@@ -1170,9 +1255,9 @@ time slices. The six cases cover both coil eras and both boundary topologies:
 
 | Pulse | Coil era / TEPCS preshot | 30 ms (0.03 s) | 100 ms (0.1 s) |
 |---|---|---|---|
-| 11089 | No MCVC / PRESHOT19 | Wall-limited | Wall-limited |
-| 14211 | MCVC / PRESHOT18 | Wall-limited | Wall-limited |
-| 14816 | MCVC / PRESHOT18 | Wall-limited | Diverted |
+| 11089 | No MCVC / PRESHOT25 | Wall-limited | Wall-limited |
+| 14211 | MCVC / PRESHOT24 | Wall-limited | Wall-limited |
+| 14816 | MCVC / PRESHOT24 | Wall-limited | Diverted |
 
 The tests assert these topologies, including GSFit's classification in `st40_magrun16`.
 `st40_tepcs` fits different inputs from processed MAG, so it is not an identical-input comparison
@@ -1284,7 +1369,7 @@ v1 is the code released up to v0.1.2; v2 is release v0.2.0 onwards.
 | `R_MU0_DZ2` | `POISSON:RHS_SCALE` |
 | `LOWER_BAND`, `UPPER_BAND`, `PERM_IDX` | `POISSON:R_PLUS`, `POISSON:R_MINUS` (the stencil; section 11.5) |
 | `SENS_NAMES` | `CONSTRAINT:MAG_SIGNALS` |
-| `SENSOR_REPLACEMENT_MATRIX` / `SENS_REP_MAT` | `CONSTRAINT:REPLACEMENT` |
+| `SENSOR_REPLACEMENT_MATRIX` / `SENS_REP_MAT` | `CONSTRAINT:SIGNAL2CON` |
 | `G_MEAS_COIL` / `GREENS.MEAS_COIL` | `CONSTRAINT:G_COIL` |
 | `WEIGHT` | `FIT:WEIGHT` |
 | `G_GRID_MEAS_WEIGHT` / `GREENS.GRID_MEAS_W` | `FIT:G_GRID` (transposed) |
@@ -1292,34 +1377,34 @@ v1 is the code released up to v0.1.2; v2 is release v0.2.0 onwards.
 | `COEF_NAMES` | `FIT:DOF_NAMES` |
 | `MEAS_NAMES` | `FIT:TARGET_NAMES` (full names, e.g. `L001` → `PSI_FLOOP_001`) |
 | `COIL_NAMES`, `COIL_SIGNALS` | `COIL:NAMES`, `COIL:COIL_SIGNALS` |
-| `COIL_MATRIX` | `COIL:SIGNAL2COIL` (transposed, see below) |
+| `COIL_MATRIX` | `COIL:SIGNAL2CUR` (transposed relative to v1, see below) |
 | `INITIAL_COND.FLUX_NORM`, `INITIAL_COND.MASK` | `INITIAL:PSI_NORM`, `INITIAL:MASK` |
 
-`COIL:SIGNAL2COIL` is stored [N_COIL, N_COIL_SIGNAL] (`coil_current = SIGNAL2COIL @ coil_signal`), like every
+`COIL:SIGNAL2CUR` is stored [N_COIL, N_COIL_SIGNAL] (`coil_current = SIGNAL2CUR @ coil_signal`), like every
 other matrix and like the settings' `gsfit/coils/matrix`. It is the transpose of v1's `COIL_MATRIX`, which v1 stored
 so that MATLAB, reading MDSplus arrays column-major, saw [N_COIL, N_COIL_SIGNAL] directly. The PCS now transposes it
-once in `pss/initialise_rtgsfit.m`, as it transposes `CONSTRAINT:REPLACEMENT`, so `RTGSFIT_coil_matrix * signals` in
-MATLAB/Simulink is unchanged. `PRESHOT18`'s matrix is the transpose of v1 `RUN10`'s. The node was renamed rather
+once in `pss/initialise_rtgsfit.m`, as it transposes `CONSTRAINT:SIGNAL2CON`, so `RTGSFIT_signal2cur * coil_signal` in
+MATLAB/Simulink is unchanged. `PRESHOT21`'s matrix is the transpose of v1 `RUN10`'s. The node was renamed rather
 than transposed in place, so a preshot with the old orientation fails to load instead of giving wrong currents.
 
 ST40's MCVC-era matrix is 8 × 8, so the size checks in `pss/initialise_rtgsfit.m` can't catch a transposed
 matrix. It would silently give wrong currents: SOL would come from the MCVC PSU and MCB from the PSH PSU.
 `rtgsfit()` only receives the coil currents and can't detect this, but `rtgsfit post-process` rejects a capture whose
-`coil_current` isn't `COIL:SIGNAL2COIL @ coil_signal`.
+`coil_current` isn't `COIL:SIGNAL2CUR @ coil_signal`.
 
-`CONSTRAINT:REPLACEMENT` is stored [N_CONSTRAINT, N_MAG_SIGNAL] (`constraint_measured = REPLACEMENT @ mag_signal`),
-like `COIL:SIGNAL2COIL`, so MATLAB reads its transpose and the PCS transposes it back. It is 56 × 56 for ST40, so a
+`CONSTRAINT:SIGNAL2CON` is stored [N_CONSTRAINT, N_MAG_SIGNAL] (`constraint_measured = SIGNAL2CON @ mag_signal`),
+like `COIL:SIGNAL2CUR`, so MATLAB reads its transpose and the PCS transposes it back. It is 56 × 56 for ST40 TEPCS, so a
 size check can't catch a transposed matrix either. The PCS checks by name that every constraint that is also a
-magnetic signal has a unit row, which catches a wrong signal order. It does not catch a transposed `PRESHOT18`
+magnetic signal has a unit row, which catches a wrong signal order. It does not catch a transposed `PRESHOT21`
 matrix: its six replaced Rogowski coils use only the six extra flux-loop voltages, so the matrix is the identity
 except for a 6 × 6 block. `rtgsfit post-process` rejects a capture whose `constraint_measured` isn't
-`CONSTRAINT:REPLACEMENT @ mag_signal`.
+`CONSTRAINT:SIGNAL2CON @ mag_signal`.
 
 ### 11.3 `rtgsfit()` arguments
 
 | v1 | v2 |
 |---|---|
-| `meas_pcs` | `constraint_measured`; the caller applies `CONSTRAINT:REPLACEMENT` to `mag_signal` first (section 11.4) |
+| `meas_pcs` | `constraint_measured`; the caller applies `CONSTRAINT:SIGNAL2CON` to `mag_signal` first (section 11.4) |
 | `coil_curr` | `coil_current` |
 | `flux_norm`, `flux_total` | `psi_norm`, `psi` |
 | `coef` | `fit_dof` |
@@ -1344,13 +1429,13 @@ except for a 6 × 6 block. `rtgsfit post-process` rejects a capture whose `const
   calibration, as the PCS does. The lower Ip seen in the v2 replay of pulse 14925 was caused by the
   preshot, not a change to the algorithm or PSU-current correction: the old v1 PCS configuration uses
   `RUN10`, whose `I_ROG_INIVC000` Greens are 2–3% smaller than the newer `RUN19` (v1 schema), which
-  matches v2's `PRESHOT18`. Prefer `RUN19`/`PRESHOT18` for current-era PCS work; `st40_magrun16` uses
+  matches v2's `PRESHOT21`. Prefer `RUN19`/`PRESHOT24` for current-era PCS work; `st40_magrun16` uses
   PSU2COIL coil currents as described in section 7.3.
 * The caller applies the sensor replacement, as it already applied the coil matrix: `rtgsfit()` takes
-  `constraint_measured = CONSTRAINT:REPLACEMENT mag_signal` [`N_CONSTRAINT`] instead of `mag_signal`, and no longer
+  `constraint_measured = CONSTRAINT:SIGNAL2CON @ mag_signal` [`N_CONSTRAINT`] instead of `mag_signal`, and no longer
   returns `constraint_measured`, so it only fits. The PCS applies the replacement with a Simulink Gain block beside
   the coil matrix; a replay uses `Signals.constraint_measured()`. Captures keep both (`rtgsfit-capture-4` moves
-  `constraint_measured` from `OUTPUT` to `INPUT`). The preshot is unchanged: `CONSTRAINT:REPLACEMENT` and
+  `constraint_measured` from `OUTPUT` to `INPUT`). `CONSTRAINT:SIGNAL2CON` and
   `CONSTRAINT:MAG_SIGNALS` are still built with the Greens functions, so their rows always match.
 * The boundary outline and shape are computed in Python after the replay.
 * The analytic test uses exact sensor positions (v1 rounded them to 6 decimals).
@@ -1366,7 +1451,7 @@ Migration converts metadata and the inverse-R basis; it does not modify the remo
 Use `legacy_schema=false` when reading a newly generated preshot.
 Migration requires `FIT:DOF_UNITS`: it does not infer missing passive units. The old `RUN21`
 does not have this node and must be rebuilt under a new run name. The bundled ST40 settings now
-read the v2 campaign preshot 99000230 `PRESHOT18` with `legacy_schema=false`.
+read 99000230 `PRESHOT24` (TEPCS) or `PRESHOT26` (MAG RUN16) with `legacy_schema=false`.
 
 The earlier coefficient-named v2 layout is now DOF-named: `N_FIT_COEF` becomes
 `N_FIT_DOF`, `FIT:COEF_NAMES` becomes `FIT:DOF_NAMES`, and result nodes
@@ -1378,15 +1463,15 @@ The fit Greens functions `FIT:A_GRID [N_GRID, N_FIT_TARGET]` and `FIT:A_PASSIVE 
 N_FIT_TARGET]` are now `FIT:G_GRID` and `FIT:G_PASSIVE`, stored `[N_FIT_TARGET, source]` like every
 other Greens function. `Preshot.from_nested()` transposes the old arrays, so the content hash is
 unchanged. The result x-points `XPOINTS.ALL` are now `XPT.ALL`, as in GSFit, and the unit of
-`CONSTRAINTS.PF_PASSIVE.ALL:RECONSTRUCT` is `mixed` (see `FIT:DOF_UNITS`). New result captures
-identify this layout as `rtgsfit-7`. `rtgsfit-6` was `rtgsfit-5` plus the post-processed
+`CONSTRAINTS.PF_PASSIVE.ALL:RECONSTRUCT` is `mixed` (see `FIT:DOF_UNITS`). This layout was
+identified as `rtgsfit-7`. `rtgsfit-6` was `rtgsfit-5` plus the post-processed
 `BOUNDARY.BOUNDING`, `SOL` and `SEC_XPT` nodes (section 4.11). Regenerate stored preshots
 before reading them through the current non-legacy MDSplus schema.
 
 The PCS magnetic signals were called `meas`; they are now `mag_signal`, matching `coil_signal`.
 `SIZES:N_MEAS` becomes `SIZES:N_MAG_SIGNAL`, `MEAS:NAMES` becomes `CONSTRAINT:MAG_SIGNALS` and
 `COIL:SIGNALS` becomes `COIL:COIL_SIGNALS`, so each list of signal names sits beside the matrix whose
-columns it names (`CONSTRAINT:REPLACEMENT`, `COIL:SIGNAL2COIL`) and has the same name as the argument
+columns it names (`CONSTRAINT:SIGNAL2CON`, `COIL:SIGNAL2CUR`) and has the same name as the argument
 it orders. The result node
 `INPUT:MEAS` becomes `INPUT:MAG_SIGNAL` (`rtgsfit-7`), and the capture variable `meas` becomes
 `mag_signal` (`rtgsfit-capture-3`). The `rtgsfit()` argument was renamed `mag_signal` and has since been replaced by
@@ -1412,6 +1497,20 @@ flux for the axis and boundary search (section 4.6). Python reads a preshot with
 so `PRESHOT15`, `PRESHOT16` and `PRESHOT17` were rewritten as `PRESHOT18`, `PRESHOT19` and
 `PRESHOT20`, and `TEST06` as `TEST07`, with only `IP_SIGN` added.
 Captures (`rtgsfit-capture-5`) embed the new nodes; earlier captures are rejected.
+
+`SETTINGS:IP_MIN` now also decides whether there is a plasma (status `IP_BELOW_MIN`, section 4.6),
+not only whether the current centroid is computed. The ST40 presets raise it from 1 kA to 40 kA, so
+`PRESHOT18`, `PRESHOT19` and `PRESHOT20` were rewritten as `PRESHOT21`, `PRESHOT22` and `PRESHOT23`
+with only `IP_MIN` changed. The older runs still load and compile.
+
+`PRESHOT24`–`26` use `CONSTRAINT:SIGNAL2CON` and `COIL:SIGNAL2CUR` instead of
+`CONSTRAINT:REPLACEMENT` and `COIL:SIGNAL2COIL`. This is a rename only, **not** the earlier
+`COIL:MATRIX` transpose. They were published as new runs; the original runs are unchanged.
+Python, the C generator and PCS read either complete pair from MDSplus; mixed names are rejected.
+The C generator writes the new symbols for both pairs and also reads version 3 binary preshot files
+(new files are version 4). Results (`rtgsfit-8`) and captures (`rtgsfit-capture-6`) embed the new names.
+The packaged Python defaults now select `PRESHOT24` and `PRESHOT26`. Update the PCS source pin and
+PRESHOT run together when rolling out the matching C reader. `BEST` remains `RUN19`.
 
 Old result archives are not silently relabelled: their coefficient and native analytic flux
 conventions differ. Reprocess a complete capture or explicitly convert those conventions.

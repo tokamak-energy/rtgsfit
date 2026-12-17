@@ -202,5 +202,5 @@ def test_lapack_status_classification(analytic_preshot: Preshot, info: int, bits
 
 
 def test_unknown_status_bits_are_visible() -> None:
-    assert describe_status(4096) == "UNKNOWN_BITS(0x1000)"
+    assert describe_status(8192) == "UNKNOWN_BITS(0x2000)"
     assert describe_status(128 | 512) == "LAPACK | FIT_NO_CONVERGENCE"

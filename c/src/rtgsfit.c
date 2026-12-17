@@ -58,6 +58,8 @@ static struct
     double poisson_work[POISSON_WORK_SIZE];
     int32_t xpt_keep[N_XPT_MAX];
     int32_t flood_fill_queue[N_GRID];
+    double discarded_psi_norm[N_GRID]; /* steps 11 and 12 write here when there is no plasma */
+    int32_t discarded_mask[N_GRID];
 } workspace;
 
 static void enable_flush_to_zero(void)
@@ -381,6 +383,7 @@ int32_t rtgsfit(const double constraint_measured[],
     int32_t status = RTGSFIT_OK;
     /* SETTINGS_IP_SIGN from step 9 on, which then works on SETTINGS_IP_SIGN * psi (see rtgsfit.h). */
     double orientation = 1.0;
+    int32_t ip_below_min = 0;
 
     *xpt_n = 0;
     *xpt_diverted = 0;
@@ -391,18 +394,18 @@ int32_t rtgsfit(const double constraint_measured[],
     *lapack_info = 0;
 
     /* 1. Constraints and fit_target. */
-    status = measurement_processing_prepare(constraint_measured,
-                                            n_constraint_measured,
-                                            coil_current,
-                                            n_coil_current,
-                                            CONSTRAINT_G_COIL,
-                                            N_CONSTRAINT * N_COIL,
-                                            FIT_WEIGHT,
-                                            N_FIT_TARGET,
-                                            workspace.constraint_coil,
-                                            N_CONSTRAINT,
-                                            workspace.fit_target,
-                                            N_FIT_TARGET);
+    status = prepare_fit_target(constraint_measured,
+                                n_constraint_measured,
+                                coil_current,
+                                n_coil_current,
+                                CONSTRAINT_G_COIL,
+                                N_CONSTRAINT * N_COIL,
+                                FIT_WEIGHT,
+                                N_FIT_TARGET,
+                                workspace.constraint_coil,
+                                N_CONSTRAINT,
+                                workspace.fit_target,
+                                N_FIT_TARGET);
     if (status != RTGSFIT_OK)
     {
         goto finish;
@@ -471,6 +474,15 @@ int32_t rtgsfit(const double constraint_measured[],
     }
     start_ns = timing_accumulate(RTGSFIT_TIMER_CURRENT, start_ns);
 
+    /*
+     * Too little current of the expected sign: there is no plasma. The remaining steps still run,
+     * to keep the run time steady, but steps 11 and 12 write into the workspace, so psi_norm and
+     * mask keep the last good equilibrium.
+     */
+    ip_below_min = SETTINGS_IP_SIGN * (*ip) < SETTINGS_IP_MIN;
+    double *const next_psi_norm = ip_below_min ? workspace.discarded_psi_norm : psi_norm;
+    int32_t *const next_mask = ip_below_min ? workspace.discarded_mask : mask;
+
     /* 6. Residual. */
     status = compute_fit_residual(fit_dof,
                                   n_fit_dof,
@@ -514,9 +526,7 @@ int32_t rtgsfit(const double constraint_measured[],
     /*
      * 9. Magnetic axis and x-points. Steps 9 to 12 assume that psi is largest on the axis, as it
      *    is for positive current (Delta* psi = -mu0 R j_phi), so they use the oriented flux
-     *    SETTINGS_IP_SIGN * psi. The sign is fixed before the pulse, not taken from ip: a fitted
-     *    current of the other sign, such as vessel current after the plasma has gone, finds no
-     *    plasma. No step is skipped near zero current, which keeps the run time steady.
+     *    SETTINGS_IP_SIGN * psi. The sign is fixed before the pulse, not taken from ip.
      */
     orientation = SETTINGS_IP_SIGN;
     for (int32_t i = 0; i < N_GRID; i++)
@@ -626,7 +636,7 @@ int32_t rtgsfit(const double constraint_measured[],
                                         xpt_z,
                                         N_XPT_MAX,
                                         *xpt_n,
-                                        mask,
+                                        next_mask,
                                         N_GRID,
                                         workspace.flood_fill_queue,
                                         N_GRID);
@@ -639,17 +649,21 @@ int32_t rtgsfit(const double constraint_measured[],
     /* 12. Normalised flux, the starting point of the next iteration. */
     status = plasma_boundary_normalise(workspace.psi_oriented,
                                        N_GRID,
-                                       mask,
+                                       next_mask,
                                        N_GRID,
                                        GRID_MASK_LIMITER,
                                        N_GRID,
                                        *axis_psi,
                                        *boundary_psi,
-                                       psi_norm,
+                                       next_psi_norm,
                                        N_GRID);
     timing_accumulate(RTGSFIT_TIMER_NORMALISE, start_ns);
 
 finish:
+    if (ip_below_min)
+    {
+        status |= RTGSFIT_ERR_IP_BELOW_MIN;
+    }
     /* Back from oriented to physical flux. */
     *axis_psi *= orientation;
     *boundary_psi *= orientation;
