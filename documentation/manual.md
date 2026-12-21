@@ -647,7 +647,7 @@ need to reread or describe the preshot.
 |---|---|---|
 | `path` | `const char *` | Destination `.nc` file for this pulse, in an existing directory. |
 | `settings_json` | `const char *` | JSON **text**. If unchanged, pass `INFO_SETTINGS` from [`preshot.h`](../c/src/preshot.h), the compiled value of `PRESHOT.INFO:SETTINGS`; no MDSplus read is needed. Otherwise pass the effective JSON. |
-| `preshot_source` | `const char *` | Build shot and run, e.g. `"RTGSFIT shot 99000230 PRESHOT21"`, not the experimental pulse number. |
+| `preshot_source` | `const char *` | Build shot and run, e.g. `"RTGSFIT shot 99000230 PRESHOT24"`, not the experimental pulse number. |
 | `code_version` | `const char *` | RT-GSFit release or revision actually deployed in PCS. |
 | `timing_enabled` | `int32_t` | `1` if per-section timing was buffered for every call; otherwise `0`. |
 | `n_time` | `int32_t` | `istep`: actual buffered calls, including failures, **not** allocated capacity `N_iter`. |
