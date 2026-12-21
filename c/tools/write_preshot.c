@@ -810,7 +810,7 @@ static void write_capture_node(FILE *out,
                 count);
         for (int64_t i = 0; i < count; i++)
         {
-            write_c_string(out, strings[i]);
+            write_c_string(out, strings[i] == NULL ? "" : strings[i]);
             if (i + 1 < count)
             {
                 fputs((i + 1) % VALUES_PER_LINE == 0 ? ",\n    " : ", ", out);
