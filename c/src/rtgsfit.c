@@ -397,6 +397,10 @@ int32_t rtgsfit(const double constraint_measured[],
     *chi_sq_magnetic = 0.0;
     *chi_sq_total = 0.0;
     *lapack_info = 0;
+    memset(psi, 0, sizeof(double) * N_GRID);
+    memset(j_phi, 0, sizeof(double) * N_GRID);
+    memset(fit_dof, 0, sizeof(double) * N_FIT_DOF);
+    memset(constraint_reconstructed, 0, sizeof(double) * N_CONSTRAINT);
 
     /* 1. Constraints and fit_target. */
     status = prepare_fit_target(constraint_measured,
