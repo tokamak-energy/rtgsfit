@@ -387,10 +387,15 @@ int32_t rtgsfit(const double constraint_measured[],
 
     *xpt_n = 0;
     *xpt_diverted = 0;
+    *ip = 0.0;
     *axis_psi = 0.0;
     *axis_r = 0.0;
     *axis_z = 0.0;
     *boundary_psi = 0.0;
+    *current_centroid_r = 0.0;
+    *current_centroid_z = 0.0;
+    *chi_sq_magnetic = 0.0;
+    *chi_sq_total = 0.0;
     *lapack_info = 0;
 
     /* 1. Constraints and fit_target. */
